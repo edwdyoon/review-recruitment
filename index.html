@@ -529,12 +529,12 @@
 
   <!-- ============ 신청서 PDF → 접수리스트 (관리자) — 신규: 입주신청서(제2호 서식), 연장·승급: 연장(승급)신청서(서식 제9호) ============ -->
   <div class="card" id="pdfIntakePanel" style="display:none;">
-    <h2>📄 신청서 PDF로 접수리스트 만들기 (관리자)</h2>
-    <p class="hint">기업들이 낸 <b id="pdfIntakeKind">연장·승급 신청서 PDF</b>(여러 기업을 합친 파일도 가능)를 넣으면 신청서 내용을 읽어 접수리스트로 정리합니다. 내용을 확인·수정한 뒤 <b>접수리스트 출력</b>, <b>엑셀 다운로드</b>, <b>앱 접수리스트에 등록</b>을 할 수 있습니다. PDF는 이 브라우저 안에서만 읽으며 서버로 보내지 않습니다.</p>
+    <h2>📄 신청서 PDF·한글 파일로 접수리스트 만들기 (관리자)</h2>
+    <p class="hint">기업들이 낸 <b id="pdfIntakeKind">연장·승급 신청서 PDF</b>(여러 기업을 합친 파일도 가능)를 넣으면 신청서 내용을 읽어 접수리스트로 정리합니다. 내용을 확인·수정한 뒤 <b>접수리스트 출력</b>, <b>엑셀 다운로드</b>, <b>앱 접수리스트에 등록</b>을 할 수 있습니다. 파일은 이 브라우저 안에서만 읽으며 서버로 보내지 않습니다.</p>
     <div class="dropzone" id="pdfDropZone">
-      <p>📂 신청서 PDF 파일을 여기로 끌어다 놓으세요</p>
-      <p class="muted">또는 <button type="button" class="secondary small" onclick="document.getElementById('pdfFileInput').click()">PDF 선택</button> · 한글(HWP)에서 PDF로 저장한 신청서는 바로 읽고, 스캔(그림) PDF는 글자 인식으로 읽음(내용 확인 필요)</p>
-      <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" multiple style="display:none;">
+      <p>📂 신청서 PDF·한글(.hwp·.hwpx) 파일을 여기로 끌어다 놓으세요</p>
+      <p class="muted">또는 <button type="button" class="secondary small" onclick="document.getElementById('pdfFileInput').click()">파일 선택</button> · 한글 파일은 쪽수와 상관없이 "입주 연장/승급 신청서" 제목이 있는 부분을 찾아 읽고(채우지 않은 빈 신청서 서식은 건너뜀), 한글에서 PDF로 저장한 신청서도 바로 읽음. 스캔(그림) PDF는 글자 인식으로 읽음(내용 확인 필요)</p>
+      <input type="file" id="pdfFileInput" accept=".pdf,application/pdf,.hwp,.hwpx" multiple style="display:none;">
       <div id="pdfLog" class="muted"></div>
     </div>
     <label class="muted" style="display:flex;align-items:center;gap:6px;margin:4px 0 0;font-weight:normal;"><input type="checkbox" id="pdfOcrAll" style="width:auto;margin:0;"> 스캔(그림) PDF는 모든 쪽을 글자 인식 — 여러 기업 신청서를 한 파일로 스캔한 경우(쪽당 10초 안팎, 기본은 파일마다 첫 쪽만)</label>
@@ -3821,7 +3821,7 @@ function rpApplyVisibility(){
   const rp = currentExamType !== '신규';
   $id('stage1Panel').style.display = (rp && (!srv || admin)) ? '' : 'none';
   $id("pdfIntakePanel").style.display = (!srv || admin) ? "" : "none";   // 신규·연장·승급 모두(관리자만)
-  $id("pdfIntakeKind").textContent = rp ? "연장·승급 신청서 PDF" : "신규 입주신청서 PDF(제출서류 전체를 한 파일로 낸 것도 가능)";
+  $id("pdfIntakeKind").textContent = rp ? "연장·승급 신청서 PDF·한글(.hwp·.hwpx) 파일" : "신규 입주신청서 PDF·한글 파일(제출서류 전체를 한 파일로 낸 것도 가능)";
   $id('targetCheckPanel').style.display = (rp && (!srv || admin)) ? '' : 'none';
   try{ renderTargetCheck(); }catch(e){}
   try{ renderPdfResult(); }catch(e){}
@@ -4146,7 +4146,8 @@ function parseApplicationsText(text, fz){
   PDF_COMPANY_RX.lastIndex = 0;
   while((m = PDF_COMPANY_RX.exec(text))){
     let after = text.slice(m.index + m[0].length, m.index + m[0].length + 700);
-    if(/^\s*[(:：]/.test(after)) continue;   // "기업명(대표자) :" 같은 다른 서식의 칸은 신청서가 아님
+    // "기업명(대표자) :" 같은 다른 서식의 칸은 신청서가 아님 — 단 기업명 값이 "(주)…", "(유)…"로 시작하는 것은 신청서
+    if(/^\s*([:：]|\((?!\s*[주유재사합]\s*\)))/.test(after)) continue;
     // 다음 신청서 제목·입주 형태·기업명 전까지 안에서 대표자·사업자등록번호 칸이 나와야 신청서
     const cut = after.search(new RegExp(PDF_TITLE_RX.source + '|' + pdfSp('입주형태') + '|' + pdfSp('기업명')));
     if(cut >= 0) after = after.slice(0, cut);
@@ -4470,13 +4471,140 @@ function newFileNameHint(recs, fileName){
   }
 }
 
+/* ---- 한글 파일(.hwp·.hwpx) 신청서 → 글 ----
+   - 한글 파일은 쪽 구분 없이 문단·표 칸 순서대로 글을 꺼내 PDF와 같은 해석기로 읽음
+     → 신청서가 몇 쪽에 있든(연장 1쪽·승급 2쪽 등) "입주 연장/승급 신청서" 제목과 칸 이름으로 찾음
+   - 서식에 연장·승급 신청서가 함께 있고 한쪽만 채운 경우, 비어 있는 신청서는 건너뜀
+   - .hwpx: ZIP 안의 Contents/section*.xml, .hwp: 복합 문서(OLE) 안의 BodyText/Section* (압축 해제 후 문단 글 레코드)
+   - 이 브라우저 안에서만 읽음(서버 전송 없음) */
+const hwpIsFile = f => /\.hwpx?$/i.test(f.name || '');
+async function hwpxToLines(buffer){
+  const entries = parseZipEntries(buffer);
+  const secs = entries.filter(e => /^Contents\/section\d+\.xml$/i.test(e.name))
+    .sort((a, b) => Number(a.name.match(/(\d+)\.xml$/i)[1]) - Number(b.name.match(/(\d+)\.xml$/i)[1]));
+  if(!secs.length) throw new Error('한글(HWPX) 문서 본문을 찾지 못했습니다.');
+  const lines = [];
+  for(const e of secs){
+    const doc = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(await readZipEntryData(buffer, e)), 'application/xml');
+    // 문단마다 한 줄(표 칸 안 문단도 각각 한 줄) — 표가 든 문단은 표 앞 글, 표 칸들, 표 뒤 글 순서
+    const walk = (node, cur) => {
+      for(const ch of Array.from(node.childNodes)){
+        if(ch.nodeType === 3){ if(cur && node.localName === 't') cur.s += ch.nodeValue; continue; }
+        if(ch.nodeType !== 1) continue;
+        const n = ch.localName;
+        if(n === 'p'){ const c = { s: '' }; walk(ch, c); if(c.s.trim()) lines.push(c.s); }
+        else if(n === 'lineBreak'){ if(cur){ if(cur.s.trim()) lines.push(cur.s); cur.s = ''; } }
+        else if(n === 'tab' || n === 'fwSpace' || n === 'nbSpace'){ if(cur) cur.s += ' '; }
+        else if(n === 'tbl' || n === 'subList' || n === 'drawText'){ if(cur && cur.s.trim()){ lines.push(cur.s); cur.s = ''; } walk(ch, null); }
+        else walk(ch, cur);
+      }
+    };
+    walk(doc.documentElement, null);
+  }
+  return lines;
+}
+// .hwp(한글 97 이후 바이너리) — 복합 문서 읽기
+function hwpCfb(buffer){
+  const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
+  if(dv.getUint32(0, true) !== 0xE011CFD0) throw new Error('한글(HWP) 파일 형식이 아닙니다.');
+  const ss = 1 << dv.getUint16(30, true), mss = 1 << dv.getUint16(32, true);
+  const nFat = dv.getUint32(44, true), dirStart = dv.getUint32(48, true), cutoff = dv.getUint32(56, true);
+  const miniFatStart = dv.getUint32(60, true), difStart = dv.getUint32(68, true);
+  const off = s => (s + 1) * ss;
+  const difat = [];
+  for(let i = 0; i < 109; i++){ const v = dv.getUint32(76 + i * 4, true); if(v < 0xFFFFFFFA) difat.push(v); }
+  for(let s = difStart, g = 0; s < 0xFFFFFFFA && g < 10000; g++){
+    for(let i = 0; i < ss / 4 - 1; i++){ const v = dv.getUint32(off(s) + i * 4, true); if(v < 0xFFFFFFFA) difat.push(v); }
+    s = dv.getUint32(off(s) + ss - 4, true);
+  }
+  const fat = [];
+  difat.slice(0, nFat).forEach(s => { for(let i = 0; i < ss / 4; i++) fat.push(dv.getUint32(off(s) + i * 4, true)); });
+  const chain = (start, tbl) => { const out = []; for(let s = start, g = 0; s < 0xFFFFFFFA && g < 1e6; g++){ out.push(s); s = tbl[s]; } return out; };
+  const readBig = (start, size) => { const out = new Uint8Array(size); let p = 0; for(const s of chain(start, fat)){ if(p >= size) break; const n = Math.min(ss, size - p); out.set(u8.subarray(off(s), off(s) + n), p); p += n; } return out; };
+  const dirBytes = readBig(dirStart, chain(dirStart, fat).length * ss), ddv = new DataView(dirBytes.buffer);
+  const dirs = [];
+  for(let o = 0; o + 128 <= dirBytes.length; o += 128){
+    const nl = ddv.getUint16(o + 64, true);
+    let name = ''; for(let i = 0; i < Math.max(0, nl / 2 - 1); i++) name += String.fromCharCode(ddv.getUint16(o + i * 2, true));
+    dirs.push({ name, type: dirBytes[o + 66], left: ddv.getUint32(o + 68, true), right: ddv.getUint32(o + 72, true), child: ddv.getUint32(o + 76, true), start: ddv.getUint32(o + 116, true), size: ddv.getUint32(o + 120, true) });
+  }
+  const root = dirs[0];
+  const miniFat = []; if(miniFatStart < 0xFFFFFFFA) { const mb = readBig(miniFatStart, chain(miniFatStart, fat).length * ss), mdv = new DataView(mb.buffer); for(let i = 0; i < mb.length / 4; i++) miniFat.push(mdv.getUint32(i * 4, true)); }
+  const miniStream = root.start < 0xFFFFFFFA ? readBig(root.start, root.size) : new Uint8Array(0);
+  const read = d => {
+    if(d.size < cutoff){ const out = new Uint8Array(d.size); let p = 0; for(const s of chain(d.start, miniFat)){ if(p >= d.size) break; const n = Math.min(mss, d.size - p); out.set(miniStream.subarray(s * mss, s * mss + n), p); p += n; } return out; }
+    return readBig(d.start, d.size);
+  };
+  const kids = id => { const out = [], seen = new Set(); const go = i => { if(i >= dirs.length || i === 0xFFFFFFFF || seen.has(i)) return; seen.add(i); go(dirs[i].left); out.push(dirs[i]); go(dirs[i].right); }; go(dirs[id] ? dirs[id].child : 0xFFFFFFFF); return out; };
+  const find = (parent, name) => { const id = dirs.indexOf(parent); return kids(id).find(d => d.name === name); };
+  return { root, read, kids: d => kids(dirs.indexOf(d)), find };
+}
+// 한글 본문은 압축 끝 뒤에 여분 바이트가 붙는 경우가 있어(브라우저 압축 해제가 오류를 냄) 풀린 데까지 씀
+async function hwpInflate(bytes){
+  const ds = new DecompressionStream('deflate-raw'), w = ds.writable.getWriter(), rd = ds.readable.getReader();
+  w.write(bytes).catch(() => {}); w.close().catch(() => {});
+  const parts = []; let n = 0;
+  try{ for(;;){ const { done, value } = await rd.read(); if(done) break; parts.push(value); n += value.length; } }
+  catch(e){ if(!n) throw new Error('한글(HWP) 본문 압축을 풀지 못했습니다.'); }
+  const out = new Uint8Array(n); let p = 0; parts.forEach(v => { out.set(v, p); p += v.length; });
+  return out;
+}
+async function hwpToLines(buffer){
+  const cf = hwpCfb(buffer);
+  const fh = cf.find(cf.root, 'FileHeader');
+  if(!fh) throw new Error('한글(HWP) 문서 정보를 찾지 못했습니다.');
+  const fhb = cf.read(fh), props = new DataView(fhb.buffer).getUint32(36, true);
+  if(props & 2) throw new Error('암호가 걸린 한글 문서는 읽을 수 없습니다. 암호를 풀어 다시 저장하거나 PDF로 저장해 넣으세요.');
+  if(props & 4) throw new Error('배포용 한글 문서는 읽을 수 없습니다. PDF로 저장해 넣으세요.');
+  const bt = cf.find(cf.root, 'BodyText');
+  if(!bt) throw new Error('한글(HWP) 문서 본문을 찾지 못했습니다.');
+  const secs = cf.kids(bt).filter(d => /^Section\d+$/.test(d.name)).sort((a, b) => Number(a.name.slice(7)) - Number(b.name.slice(7)));
+  const lines = [];
+  for(const d of secs){
+    let b = cf.read(d);
+    if(props & 1) b = await hwpInflate(b);
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    for(let p = 0; p + 4 <= b.length;){
+      const h = dv.getUint32(p, true); p += 4;
+      const tag = h & 0x3FF; let size = h >>> 20;
+      if(size === 0xFFF){ size = dv.getUint32(p, true); p += 4; }
+      if(tag === 67){   // 문단 글(HWPTAG_PARA_TEXT)
+        let s = '';
+        for(let i = 0; i + 1 < size;){
+          const c = dv.getUint16(p + i, true);
+          if(c >= 32){ s += String.fromCharCode(c); i += 2; continue; }
+          if(c === 10){ if(s.trim()) lines.push(s); s = ''; i += 2; continue; }   // 줄 바꿈
+          if(c === 13 || c === 0){ i += 2; continue; }
+          if(c >= 24 && c <= 31){ s += c === 30 ? '-' : ' '; i += 2; continue; }   // 묶음 빈칸·고정폭 빈칸 등
+          if(c === 9) s += ' ';   // 탭
+          i += 16;   // 개체·필드 등 조절 문자(8글자 크기)
+        }
+        if(s.trim()) lines.push(s);
+      }
+      p += size;
+    }
+  }
+  return lines;
+}
+async function hwpExtractPages(file){
+  const buf = await file.arrayBuffer();
+  const lines = /\.hwpx$/i.test(file.name) ? await hwpxToLines(buf) : await hwpToLines(buf);
+  if(!lines.length) throw new Error('한글 문서에서 글을 찾지 못했습니다.');
+  // PDF 해석기에 넣을 수 있게 줄마다 글자 조각 하나로(쪽 구분 없음)
+  return [{ no: 1, hwp: true, items: lines.map((s, i) => ({ str: s.replace(/[ 　]/g, ' '), x: 0, y: 1e7 - i * 20, w: s.length * 10, h: 10 })) }];
+}
+// 서식만 있고 채우지 않은 신청서(연장·승급 신청서를 한 파일에 둔 경우 다른 쪽)
+function pdfIsEmptyForm(r){
+  return !r.company && !r.ceo && !/\d/.test(r.bizNo || '') && !/\d/.test(r.corpNo || '') && !r.email && !/\d{4}\.\d{2}/.test(r.curPeriod || '') && !r.applyDate;
+}
+
 /* ---- 화면: 읽기 → 확인·수정 → 출력/엑셀/등록 ---- */
 let pdfState = { recs: [], files: [], blank: [] };
 const pdfNewMode = () => currentExamType === '신규';
 async function handlePdfFiles(fileList){
-  const files = Array.from(fileList || []).filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  const files = Array.from(fileList || []).filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf' || hwpIsFile(f));
   const log = $id('pdfLog');
-  if(!files.length){ log.textContent = 'PDF 파일을 선택하세요.'; return; }
+  if(!files.length){ log.textContent = 'PDF 또는 한글(.hwp·.hwpx) 파일을 선택하세요.'; return; }
   const ocrAll = !!($id('pdfOcrAll') && $id('pdfOcrAll').checked);
   const isNew = pdfNewMode();
   pdfState = { recs: [], files: [], blank: [], mode: isNew ? '신규' : 'rp' };
@@ -4488,12 +4616,17 @@ async function handlePdfFiles(fileList){
     ocrLogFn = m => { if(/load|initializ/i.test(m.status || '')) log.textContent = `${head} 글자 인식 준비 중…(처음 한 번은 인식 모델을 내려받아 1분 정도 걸릴 수 있음)`; };
     try{
       // 신규: 신청서(제2호 서식)가 체크리스트 뒤에 있어서, 스캔 문서는 신청서 쪽을 찾을 때까지 앞에서부터 인식
-      const pages = await pdfExtractPages(f, Object.assign({ ocrAll, onOcr: (i, tot) => { log.textContent = `${head} 스캔 문서 — ${i}/${tot}쪽 글자 인식 중…(쪽당 10초 안팎)`; } },
+      const hwp = hwpIsFile(f);
+      const pages = hwp ? await hwpExtractPages(f) : await pdfExtractPages(f, Object.assign({ ocrAll, onOcr: (i, tot) => { log.textContent = `${head} 스캔 문서 — ${i}/${tot}쪽 글자 인식 중…(쪽당 10초 안팎)`; } },
         isNew ? { ocrUntil: newIsFormPage, ocrMax: 6 } : {}));
       const r = isNew ? parseNewApplicationsFromPages(pages) : parseApplicationsFromPages(pages);
-      if(isNew) newFileNameHint(r.recs, f.name); else pdfFileNameHint(r.recs, f.name);
+      const before = r.recs.length;
+      if(!isNew) r.recs = r.recs.filter(x => !pdfIsEmptyForm(x));
+      const skipped = before - r.recs.length;
+      if(hwp) r.blank = [];
+      if(isNew) newFileNameHint(r.recs, f.name); else pdfFileNameHint(r.recs, f.name.replace(/\.hwpx?$/i, '.pdf'));
       r.recs.forEach(x => { x.file = f.name; x.sel = true; pdfState.recs.push(x); });
-      pdfState.files.push(`${f.name} (${pages.length}쪽 · 신청서 ${r.recs.length}건${r.ocrPages.length ? ` · 스캔 문서 글자 인식 ${r.ocrPages.join(', ')}쪽` : ''})`);
+      pdfState.files.push(`${f.name} (${hwp ? '한글 문서' : pages.length + '쪽'} · 신청서 ${r.recs.length}건${skipped ? ` · 빈 신청서 서식 ${skipped}건 건너뜀` : ''}${r.ocrPages.length ? ` · 스캔 문서 글자 인식 ${r.ocrPages.join(', ')}쪽` : ''})`);
       if(r.blank.length) pdfState.blank.push(`${f.name}: ${r.blank.length > 12 ? r.blank.slice(0, 12).join(', ') + ' … 외 ' + (r.blank.length - 12) + '쪽' : r.blank.join(', ') + '쪽'}`);
     }catch(e){
       pdfState.files.push(`${f.name} — ⚠ ${e.message}`);
