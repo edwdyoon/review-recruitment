@@ -547,6 +547,25 @@
     <div id="pdfResult"></div>
   </div>
 
+  <!-- ============ 대상기업 명단 ↔ 접수리스트 비교 → 미제출 확인 (관리자, 연장·승급) ============ -->
+  <div class="card" id="targetCheckPanel" style="display:none;">
+    <h2>📋 대상기업 대비 미제출 확인 (관리자)</h2>
+    <p class="hint"><b id="tcKind">연장심사</b> 안내문(.hwpx)을 넣으면 안내문의 <b>대상기업 표</b>를 읽어 대상 명단으로 저장하고, 아래 "① 접수리스트 등록"에 등록된 기업과 비교해 <b>미제출 기업</b>을 보여줍니다. 연장·승급 안내문을 한 번에 넣어도 각각 나뉘어 저장됩니다. 명단은 <b>이 PC 브라우저에만</b> 저장되며 서버로 보내지 않습니다.</p>
+    <div class="dropzone" id="tcDropZone">
+      <p>📂 연장·승급 심사 안내문(.hwpx)을 여기로 끌어다 놓으세요</p>
+      <p class="muted">또는 <button type="button" class="secondary small" onclick="document.getElementById('tcFileInput').click()">안내문 선택</button> · 한글에서 "다른 이름으로 저장 → HWPX"로 저장한 파일</p>
+      <input type="file" id="tcFileInput" accept=".hwpx" multiple style="display:none;">
+      <div id="tcLog" class="muted"></div>
+    </div>
+    <details style="margin-top:6px;">
+      <summary class="muted" style="cursor:pointer;">안내문 파일이 없으면: 엑셀에서 대상 명단 붙여넣기</summary>
+      <p class="muted" style="margin:6px 0;">한 줄에 한 기업, 열 순서 <b>구분(틔움/키움/이룸) · 기업명 · 대표자 · 입주호실 · 협약기간</b> (엑셀에서 복사하면 탭으로 나뉨). 지금 선택된 심사(<span id="tcKind2">연장</span>)의 명단을 이 내용으로 바꿉니다.</p>
+      <textarea id="tcPaste" rows="4" style="width:100%;" placeholder="키움&#9;○○○&#9;홍길동&#9;101&#9;2026-03-09 ~ 2027-03-08"></textarea>
+      <button type="button" class="secondary small" onclick="tcApplyPaste()">붙여넣은 명단 적용</button>
+    </details>
+    <div id="tcResult" style="margin-top:10px;"></div>
+  </div>
+
   <!-- ============ 1. 접수리스트 등록 (상단) ============ -->
   <div class="card" id="section-intake">
     <h2>① 접수리스트 등록</h2>
@@ -1294,6 +1313,7 @@ function renderApplicantTable(){
     const msg = totalCount===0 ? '등록된 신청자가 없습니다. 위 양식에서 신청자를 등록하거나, 엑셀 파일을 끌어다 놓으세요.' : '검색/필터 조건에 맞는 신청자가 없습니다.';
     tbody.innerHTML = `<tr><td colspan="13" class="empty">${msg}</td></tr>`;
   }
+  try{ renderTargetCheck(); }catch(e){}   // 접수리스트가 바뀌면 미제출 확인도 갱신
 }
 
 function toggleSelectAllApplicants(checked){
@@ -3802,6 +3822,8 @@ function rpApplyVisibility(){
   $id('stage1Panel').style.display = (rp && (!srv || admin)) ? '' : 'none';
   $id("pdfIntakePanel").style.display = (!srv || admin) ? "" : "none";   // 신규·연장·승급 모두(관리자만)
   $id("pdfIntakeKind").textContent = rp ? "연장·승급 신청서 PDF" : "신규 입주신청서 PDF(제출서류 전체를 한 파일로 낸 것도 가능)";
+  $id('targetCheckPanel').style.display = (rp && (!srv || admin)) ? '' : 'none';
+  try{ renderTargetCheck(); }catch(e){}
   try{ renderPdfResult(); }catch(e){}
   if(!rp) return;
   const before = $id('ev_round').value;
@@ -4728,6 +4750,190 @@ function printRegisteredList(){
     <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
   </div>`, true);
 }
+/* ================= 대상기업 명단(안내문) ↔ 접수리스트 비교 → 미제출 확인 =================
+   안내문(.hwpx)의 "구분·NO·기업명·대표자·입주호실·협약기간·아이템명" 표를 읽어 이 PC localStorage에만 저장.
+   실제 기업명이 들어가므로 앱 소스·서버로는 보내지 않는다. */
+const TC_KEY = 'gbsa_target_lists_v1';
+let tcOnlyMissing = false;
+function tcLoad(){ try{ return JSON.parse(localStorage.getItem(TC_KEY) || '{}') || {}; }catch(e){ return {}; } }
+function tcSave(o){ localStorage.setItem(TC_KEY, JSON.stringify(o)); }
+const tcKey = s => pdfKey(s).replace(/\(유\)|유한회사|\(재\)|재단법인|[·.,\-_'"“”‘’　]/g, '');
+const tcCeoKeys = s => String(s || '').split(/[\/,·\n]/).map(x => x.replace(/\s/g, '')).filter(Boolean);
+const tcIsPre = s => !tcKey(s) || /예비창업/.test(String(s));
+const TC_HEAD = { '구분':'track', 'NO':'no', '연번':'no', '기업명':'company', '대표자':'ceo', '대표자명':'ceo', '입주호실':'room', '호실':'room', '협약기간':'period', '아이템명':'item' };
+
+// hwpx(zip)의 section*.xml에서 대상기업 표를 읽는다
+async function tcParseHwpx(buffer){
+  const entries = parseZipEntries(buffer);
+  const secs = entries.filter(e => /^Contents\/section\d+\.xml$/i.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if(!secs.length) throw new Error('한글(hwpx) 문서가 아닙니다.');
+  const dec = new TextDecoder('utf-8');
+  let fullText = '';
+  const items = [];
+  let lastCols = null, lastColCnt = null, lastTrack = '';   // 쪽을 넘어가며 나뉜 표(제목행 없음)는 앞 표의 열 구성을 이어 씀
+  for(const e of secs){
+    const doc = new DOMParser().parseFromString(dec.decode(await readZipEntryData(buffer, e)), 'application/xml');
+    fullText += Array.from(doc.getElementsByTagNameNS('*', 't')).map(t => t.textContent).join(' ') + '\n';
+    Array.from(doc.getElementsByTagNameNS('*', 'tbl')).forEach(tbl => {
+      const colCnt = tbl.getAttribute('colCnt');
+      let cols = (lastCols && colCnt && colCnt === lastColCnt) ? lastCols : null, track = cols ? lastTrack : '';
+      const ownTbl = tr => { let p = tr.parentNode; while(p && p.localName !== 'tbl') p = p.parentNode; return p === tbl; };   // 표 안의 표 제외
+      Array.from(tbl.getElementsByTagNameNS('*', 'tr')).filter(ownTbl).forEach(tr => {
+        const cells = Array.from(tr.children).filter(c => c.localName === 'tc').map(tc => {
+          const addr = tc.getElementsByTagNameNS('*', 'cellAddr')[0];
+          const lines = Array.from(tc.getElementsByTagNameNS('*', 'p')).map(p => Array.from(p.getElementsByTagNameNS('*', 't')).map(t => t.textContent).join('').trim()).filter(Boolean);
+          return { col: addr ? +addr.getAttribute('colAddr') : -1, lines };
+        });
+        const heads = cells.map(c => TC_HEAD[c.lines.join('').replace(/\s/g, '')] || '');
+        if(heads.includes('company') && heads.includes('ceo')){ cols = {}; cells.forEach((c, i) => { if(heads[i]) cols[c.col] = heads[i]; }); lastCols = cols; lastColCnt = colCnt; track = ''; return; }
+        if(!cols) return;
+        const r = {};
+        cells.forEach(c => { const k = cols[c.col]; if(k) r[k] = c.lines; });
+        if(r.track){ const t = r.track.join(''); if(/틔움|키움|이룸/.test(t)) track = t.match(/틔움|키움|이룸/)[0]; }
+        const company = (r.company || []).join('');
+        if(!company) return;
+        lastTrack = track;
+        items.push({ track, no: (r.no || []).join(''), company, ceo: (r.ceo || []).join('/'), room: (r.room || []).join(' '),
+          period: (r.period || []).join(' ').replace(/\s+/g, ' '), item: (r.item || []).join(' ') });
+      });
+    });
+  }
+  const head = fullText.slice(0, 400);
+  const exam = /승급\s*심사/.test(head) ? '승급' : /연장\s*심사/.test(head) ? '연장' : '';
+  const m = fullText.match(/대상기업\s*[:：]\s*총\s*(\d+)\s*社([^\n]*?\))?/);
+  return { exam, items, expected: m ? +m[1] : null, expectedText: m ? m[0].replace(/\s+/g, ' ') : '' };
+}
+async function tcHandleFiles(files){
+  const log = $id('tcLog'), store = tcLoad(), msgs = [];
+  for(const f of Array.from(files || [])){
+    if(!/\.hwpx$/i.test(f.name)){ msgs.push(`⚠ ${f.name}: hwpx 파일만 읽을 수 있습니다(한글에서 HWPX로 저장).`); continue; }
+    try{
+      const r = await tcParseHwpx(await f.arrayBuffer());
+      const exam = r.exam || currentExamType;
+      if(!r.items.length){ msgs.push(`⚠ ${f.name}: "기업명·대표자" 열이 있는 대상기업 표를 찾지 못했습니다.`); continue; }
+      store[exam] = { file: f.name, loadedAt: new Date().toISOString(), expected: r.expected, expectedText: r.expectedText, items: r.items };
+      msgs.push(`✅ ${f.name} → ${exam} 대상 ${r.items.length}개사` + (r.expected !== null && r.expected !== r.items.length ? ` <b style="color:#c0392b;">(안내문 본문은 "${escapeHtml(r.expectedText)}" — 표의 기업 수와 다릅니다. 안내문을 확인하세요)</b>` : ''));
+    }catch(e){ msgs.push(`❌ ${f.name}: ${escapeHtml(e.message || String(e))}`); }
+  }
+  tcSave(store);
+  if(log) log.innerHTML = msgs.join('<br>');
+  renderTargetCheck();
+}
+function tcApplyPaste(){
+  const ta = $id('tcPaste'), lines = String(ta.value || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const items = [];
+  let track = '';
+  lines.forEach(l => {
+    const c = l.split(/\t|,/).map(x => x.trim());
+    if(c.some(x => x.replace(/\s/g, '') === '기업명')) return;
+    if(/틔움|키움|이룸/.test(c[0] || '')) track = c[0].match(/틔움|키움|이룸/)[0];
+    if(!c[1]) return;
+    items.push({ track, no: '', company: c[1], ceo: c[2] || '', room: c[3] || '', period: c[4] || '', item: '' });
+  });
+  if(!items.length){ alert('붙여넣은 내용에서 기업을 찾지 못했습니다. 열 순서: 구분 · 기업명 · 대표자 · 입주호실 · 협약기간'); return; }
+  const store = tcLoad();
+  store[currentExamType] = { file: '(붙여넣기)', loadedAt: new Date().toISOString(), expected: null, items };
+  tcSave(store); ta.value = '';
+  renderTargetCheck();
+}
+function tcClear(){
+  if(!confirm(`${currentExamType} 대상 명단을 이 PC에서 지울까요? (접수리스트는 그대로입니다)`)) return;
+  const store = tcLoad(); delete store[currentExamType]; tcSave(store); renderTargetCheck();
+}
+function tcFind(t, apps){
+  const ck = tcKey(t.company), ceos = tcCeoKeys(t.ceo);
+  const ceoHit = a => { const ak = tcCeoKeys(a.ceo); return ceos.some(c => ak.includes(c)); };
+  if(tcIsPre(t.company)) return ceos.length ? apps.find(ceoHit) : null;
+  return apps.find(a => tcKey(a.company) === ck)
+      || apps.find(a => { const ak = tcKey(a.company); return ak.length >= 2 && ck.length >= 2 && (ak.includes(ck) || ck.includes(ak)) && ceoHit(a); })
+      || apps.find(a => tcIsPre(a.company) && ceoHit(a));
+}
+// 대상 명단 각 기업의 제출 상태: own(이 심사로 제출) / other(다른 심사로 제출) / none(미제출)
+function tcCompute(exam){
+  const list = (tcLoad()[exam] || {}).items || [];
+  const other = exam === '연장' ? '승급' : '연장';
+  const appsOf = ex => DB.applicants.filter(a => !a._srv && applicantExamType(a) === ex);
+  const own = appsOf(exam), oth = appsOf(other), used = new Set();
+  const rows = list.map(t => {
+    const a = tcFind(t, own);
+    if(a){ used.add(a.id); return Object.assign({}, t, { status: 'own', match: a }); }
+    const b = tcFind(t, oth);
+    return Object.assign({}, t, { status: b ? 'other' : 'none', match: b || null });
+  });
+  return { rows, other, extra: own.filter(a => !used.has(a.id)) };
+}
+function renderTargetCheck(){
+  const box = $id('tcResult');
+  if(!box || currentExamType === '신규') return;
+  const ex = currentExamType;
+  if($id('tcKind')) $id('tcKind').textContent = ex === '승급' ? '승급심사' : '연장심사';
+  if($id('tcKind2')) $id('tcKind2').textContent = ex;
+  const saved = tcLoad()[ex];
+  if(!saved || !(saved.items || []).length){ box.innerHTML = `<p class="muted">아직 ${ex} 대상 명단이 없습니다. 위에 ${ex}심사 안내문(.hwpx)을 넣으세요.</p>`; return; }
+  const { rows, other, extra } = tcCompute(ex);
+  const nOwn = rows.filter(r => r.status === 'own').length, nOther = rows.filter(r => r.status === 'other').length, nNone = rows.length - nOwn - nOther;
+  const shown = tcOnlyMissing ? rows.filter(r => r.status === 'none') : rows;
+  const st = r => r.status === 'own' ? '<span style="color:#1e7e34;font-weight:bold;">✅ 제출</span>'
+    : r.status === 'other' ? `<span style="color:#b26a00;font-weight:bold;">↪ ${other}(으)로 제출</span>` : '<span style="color:#c0392b;font-weight:bold;">❌ 미제출</span>';
+  const warn = saved.expected !== null && saved.expected !== undefined && saved.expected !== saved.items.length
+    ? `<p style="color:#c0392b;margin:4px 0;">⚠ 안내문 본문의 "${escapeHtml(saved.expectedText || ('총 ' + saved.expected + '社'))}"와 표의 기업 수(${saved.items.length}개사)가 다릅니다. 안내문을 확인하세요.</p>` : '';
+  box.innerHTML = `
+    <p style="margin:0 0 4px;"><b>${ex} 대상 ${rows.length}개사</b> · 제출 <b style="color:#1e7e34;">${nOwn}</b>${nOther ? ` · ${other}(으)로 제출 <b style="color:#b26a00;">${nOther}</b>` : ''} · <b style="color:#c0392b;">미제출 ${nNone}</b>
+      <span class="muted"> — 명단: ${escapeHtml(saved.file || '')} (${escapeHtml(String(saved.loadedAt || '').slice(0, 10))})</span></p>
+    ${warn}
+    <div class="srv-row" style="margin:6px 0;">
+      <label class="muted" style="display:flex;align-items:center;gap:4px;font-weight:normal;margin:0;"><input type="checkbox" id="tcOnlyMissing" style="width:auto;margin:0;" ${tcOnlyMissing ? 'checked' : ''} onchange="tcOnlyMissing=this.checked;renderTargetCheck()"> 미제출만 보기</label>
+      <button type="button" class="secondary small" onclick="tcCopyMissing()">📋 미제출 명단 복사</button>
+      <button type="button" class="secondary small" onclick="tcExport()">📊 엑셀 다운로드</button>
+      <button type="button" class="secondary small" onclick="tcPrint()">🖨 출력 / PDF 저장</button>
+      <button type="button" class="danger small" onclick="tcClear()">명단 지우기</button>
+    </div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>연번</th><th>구분</th><th>기업명</th><th>대표자</th><th>호실</th><th>협약기간</th><th>제출 여부</th><th>접수리스트의 기업</th></tr></thead>
+      <tbody>${shown.map((r, i) => `<tr${r.status === 'none' ? ' style="background:#fdecea;"' : ''}><td>${i + 1}</td><td>${escapeHtml(r.track || '')}</td><td class="left">${escapeHtml(r.company)}</td><td>${escapeHtml(r.ceo || '')}</td><td>${escapeHtml(r.room || '')}</td><td style="font-size:11px;">${escapeHtml(r.period || '')}</td><td>${st(r)}</td><td class="left" style="font-size:12px;">${r.match ? escapeHtml(r.match.company + ' / ' + (r.match.ceo || '')) : '-'}</td></tr>`).join('')
+        || '<tr><td colspan="8" class="empty">미제출 기업이 없습니다.</td></tr>'}</tbody>
+    </table></div>
+    ${extra.length ? `<p style="margin:8px 0 2px;color:#b26a00;"><b>⚠ 대상 명단에 없는 접수 ${extra.length}건</b> — 기업명 표기가 달라 짝을 못 찾았거나 대상이 아닌 기업입니다. 기업명을 확인하세요.</p>
+      <ul style="margin:0;font-size:12.5px;">${extra.map(a => `<li>${escapeHtml(a.company)} / ${escapeHtml(a.ceo || '')} (${escapeHtml(a.track || '')})</li>`).join('')}</ul>` : ''}`;
+}
+function tcRowsForOutput(){ return tcCompute(currentExamType); }
+const tcStatusText = (r, other) => r.status === 'own' ? '제출' : r.status === 'other' ? `${other}(으)로 제출` : '미제출';
+function tcCopyMissing(){
+  const { rows } = tcRowsForOutput();
+  const miss = rows.filter(r => r.status === 'none');
+  if(!miss.length){ alert('미제출 기업이 없습니다.'); return; }
+  const text = miss.map((r, i) => [i + 1, r.track, r.company, r.ceo, r.room].join('\t')).join('\n');
+  const done = () => alert(`미제출 ${miss.length}개사 명단을 복사했습니다(엑셀·메일에 붙여넣기).`);
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => prompt('아래 내용을 복사하세요', text));
+  else prompt('아래 내용을 복사하세요', text);
+}
+function tcExport(){
+  const { rows, other, extra } = tcRowsForOutput();
+  const head = ['연번','구분','기업명','대표자','입주호실','협약기간','제출 여부','접수리스트의 기업','접수리스트의 대표자'];
+  const data = rows.map((r, i) => [i + 1, r.track || '', r.company, r.ceo || '', r.room || '', r.period || '', tcStatusText(r, other), r.match ? r.match.company : '', r.match ? (r.match.ceo || '') : '']);
+  extra.forEach(a => data.push(['', a.track || '', '', '', '', '', '대상 명단에 없는 접수', a.company, a.ceo || '']));
+  downloadBlob(buildXlsxBlob(`${currentExamType}_제출현황`, [head].concat(data)), `${currentExamType}_대상기업_제출현황_${todayStr()}.xlsx`);
+}
+function tcPrint(){
+  const { rows, other } = tcRowsForOutput();
+  const ex = currentExamType, miss = rows.filter(r => r.status === 'none');
+  rpOpenPrintWindow(`${ex} 대상기업 제출현황`, `<div class="sheet agg">
+    <h2>『${escapeHtml(rpSpaceName())}』 입주기업 ${ex}심사 대상기업 제출현황</h2>
+    <p class="meta">대상 ${rows.length}개사 &nbsp;|&nbsp; 제출 ${rows.filter(r => r.status === 'own').length} &nbsp;|&nbsp; 미제출 ${miss.length} &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
+    <table><thead><tr><th>연번</th><th>구분</th><th>기업명</th><th>대표자</th><th>입주호실</th><th>협약기간</th><th>제출 여부</th></tr></thead>
+    <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.track || '')}</td><td class="left">${escapeHtml(r.company)}</td><td>${escapeHtml(r.ceo || '')}</td><td>${escapeHtml(r.room || '')}</td><td>${escapeHtml(r.period || '')}</td><td>${r.status === 'none' ? '<b>미제출</b>' : escapeHtml(tcStatusText(r, other))}</td></tr>`).join('')}</tbody></table>
+    <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
+  </div>`, true);
+}
+(function tcInitDrop(){
+  const dz = $id('tcDropZone'), fi = $id('tcFileInput');
+  if(!dz || !fi) return;
+  fi.addEventListener('change', () => { tcHandleFiles(fi.files); fi.value = ''; });
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dz.classList.add('dragover'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover'); }));
+  dz.addEventListener('drop', e => tcHandleFiles(e.dataTransfer.files));
+})();
+
 function registerPdfIntake(){
   if(pdfNewMode()) return registerNewPdfIntake();
   const list = pdfState.recs.filter(r => r.sel);
