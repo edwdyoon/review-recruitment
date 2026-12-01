@@ -2976,18 +2976,39 @@ const S1_DOCS = [
   { key:'perf', need:'필수', name:'기업실적 현황표', note:'소정양식', rx: s1Rx(['실적현황표']) },
   { key:'apply', need:'필수', name:'입주기간 연장(승급)신청서 및 사업계획서', note:'소정양식', rx: s1Rx(['연장신청서', '승급신청서', '(승급)신청서', '연장(승급)신청서', '사업계획서']) },
   { key:'privacy', need:'필수', name:'개인(신용)정보 수집·이용 제공 동의서', note:'소정양식', rx: /수\s*집\s*\S?\s*이\s*용.{0,12}동\s*의|개\s*인\s*\(?\s*신\s*용\s*\)?\s*정\s*보/ },
-  { key:'bizreg', need:'필수', name:'사업자등록증 사본', note:'1부', rx: s1Rx(['사업자등록증', '사업자등록증명']) },
-  { key:'corpreg', need:'필수', name:'법인등기부등본', note:'법인만', rx: s1Rx(['등기사항전부증명서', '등기사항일부증명서', '법인등기']) },
-  { key:'fin', need:'필수', name:'표준재무제표증명', note:'', rx: s1Rx(['표준재무제표증명', '표준재무상태표', '표준손익계산서', '재무상태표', '손익계산서']) },
-  { key:'vat', need:'필수', name:'부가가치세과세표준증명', note:"'25~'26", rx: s1Rx(['부가가치세과세표준증명', '과세표준증명']) },
-  { key:'wht', need:'필수', name:'원천징수이행상황신고서', note:"'25~'26", rx: s1Rx(['원천징수이행상황신고서']) },
-  { key:'tax', need:'필수', name:'국세·지방세 납부증명서', note:'각 1부', rx: s1Rx(['납세증명서', '완납증명서', '납부증명서', '납부내역증명']) },
+  { key:'bizreg', need:'필수', name:'사업자등록증 사본', note:'1부', kw: ['사업자등록증', '사업자등록증명'], fz: false, sig: /개\s*업\s*연\s*월\s*일[\s\S]{0,200}사\s*업\s*장\s*소\s*재\s*지|법\s*인\s*명\s*\(\s*단\s*체\s*명\s*\)/ },
+  { key:'corpreg', need:'필수', name:'법인등기부등본', note:'법인만', kw: ['등기사항전부증명서', '등기사항일부증명서', '등기사항전부', '법인등기'], sig: /^.{0,80}등\s*기\s*번\s*호\s*\|?\s*\d{6}/ },
+  { key:'fin', need:'필수', name:'표준재무제표증명', note:'', kw: ['표준재무제표증명', '표준재무제표', '표준재무상태표', '표준손익계산서', '재무상태표', '손익계산서'] },
+  // 스캔 쪽은 제목이 깨져 읽히기도 해서 본문의 고유 문구(sig)로도 판별: 과세표준증명의 "매출과세표준" 칸
+  { key:'vat', need:'필수', name:'부가가치세과세표준증명', note:"'25~'26", kw: ['부가가치세과세표준증명', '과세표준증명', '부가가치세과세표준', '면세사업자수입금액증명'], sig: /매\s*출\s*과\s*세\s*표\s*준|과\s*[·ㆍ.]?\s*면\s*세\s*겸\s*영\s*사\s*업\s*자/ },
+  { key:'wht', need:'필수', name:'원천징수이행상황신고서', note:"'25~'26", kw: ['원천징수이행상황신고서', '원천징수이행상황'] },
+  // 국세 납세증명서는 "대금수령·해외이주" 사용목적 칸, 지방세 납세증명서는 영문 제목(Local Tax Payment Certificate)
+  { key:'tax', need:'필수', name:'국세·지방세 납부증명서', note:'각 1부', kw: ['납세증명서', '납세증명', '완납증명서', '완납증명', '납부증명서', '납부내역증명', '납부사실증명'], rx: /Tax\s*Payment\s*Certificate/i, sig: /대\s*금\s*수\s*령[\s\S]{0,120}해\s*외\s*이\s*주|Tax\s*Payment\s*Certificate|국\s*세\s*징\s*수\s*법\s*시?\s*행?\s*령?[\s\S]{0,40}제\s*9\s*6\s*조/i },
   { key:'patent', need:'해당시', name:'특허권 등록·출원증, 프로그램 등록증 사본 등', note:'', rx: s1Rx(['특허증', '특허등록', '출원사실증명', '출원번호통지서', '실용신안', '프로그램등록증', '디자인등록증', '상표등록증', '저작권등록증']) },
   { key:'cert', need:'해당시', name:'벤처인증 및 각종 인증, 상장 등', note:'', rx: s1Rx(['벤처기업확인서', '벤처기업확인', '인증서', '인정서', '이노비즈', 'INNO-BIZ', '메인비즈', '기업부설연구소', '연구개발전담부서', '상장'], 'ISO\\s*\\d{4,5}') },
   { key:'employ', need:'해당시', name:'고용 증빙(공고일 기준) / 4대보험 가입증명원', note:'', rx: s1Rx(['4대사회보험', '4대보험', '가입자명부', '가입증명', '가입내역', '고용보험']) },
   { key:'invest', need:'해당시', name:'투자유치실적(투자유치확약서 등 증빙)', note:'', rx: s1Rx(['투자확약서', '투자계약서', '투자유치', '투자확인서', '신주인수', '주식인수', '주금납입']) },
-  { key:'etc', need:'해당시', name:'기타 증빙자료(실적 관련)', note:'', rx: s1Rx(['수상', '표창', '수출실적', '납품실적']) },
+  { key:'etc', need:'해당시', name:'기타 증빙자료(실적 관련)', note:'', rx: s1Rx(['수상', '표창', '수출실적', '수출수입실적', '납품실적']) },
 ];
+// kw(제목 낱말) → rx. 글자 인식 쪽용 rxFz: 5글자 이상 낱말은 한 글자가 틀려도 찾음(예: 납세증멍서)
+const s1Esc = c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function s1Fz(w){
+  const ch = w.replace(/\s/g, '').split('');
+  return '(?:' + ch.map((_, i) => ch.map((d, j) => j === i ? (/[가-힣]/.test(d) ? '[가-힣]' : s1Esc(d)) : s1Esc(d)).join('\\s*')).join('|') + ')';
+}
+S1_DOCS.forEach(d => {
+  if(!d.kw) return;
+  const base = s1Rx(d.kw);
+  d.rx = d.rx ? new RegExp(base.source + '|' + d.rx.source, 'i') : base;
+  // 사업자등록증은 한 글자 틀림을 허용하면 어느 서류에나 있는 "사업자등록번호"까지 잡혀서 제외
+  const long = d.fz === false ? [] : d.kw.filter(k => k.replace(/\s/g, '').length >= 5);
+  d.rxFz = long.length ? new RegExp(long.map(s1Fz).join('|'), 'i') : null;
+});
+// 글자 인식에서 자주 틀리는 글자 바로잡기(판별용 — 증명→중명, 등록→통록·둥록, 등기→둥기·능기)
+function s1Norm(t){
+  return String(t || '').replace(/([가-힣])\s*[중즘]\s*(?=명)/g, '$1증').replace(/[중즘]\s*명\s*서/g, '증명서')
+    .replace(/[통퉁둥능]\s*(?=록|기\s*사\s*항|기\s*번\s*호)/g, '등').replace(/등\s*복/g, '등록');
+}
 const s1Ana = {};   // 신청자 id → 이번 분석 결과(화면용)
 const s1DocsNow = {};   // 신청자 id → 서류 체크 상태(화면에서 고친 값 포함)
 
@@ -3012,8 +3033,16 @@ function s1Classify(pages){
   let prev = null, prevFile = null;
   return pages.map(p => {
     const text = pdfItemsToText(p.items, 'yx');
-    const top = text.replace(/\s+/g, ' ').trim().slice(0, 260);
-    const d = top.replace(/\s/g, '').length < 4 ? null : S1_DOCS.find(x => x.rx.test(top));
+    const norm = s1Norm(text.replace(/\s+/g, ' ').trim());
+    // 글자 인식 쪽은 도장·바코드 잡음이 앞에 끼기도 해서 조금 더 넓게 봄
+    const top = norm.slice(0, p.ocr ? 400 : 260);
+    let d = null;
+    if(top.replace(/\s/g, '').length >= 4){
+      d = S1_DOCS.find(x => x.rx.test(top));
+      // 제목이 깨져 읽힌 스캔 쪽: 한 글자 틀린 제목 → 본문 고유 문구 순서로
+      if(!d && p.ocr) d = S1_DOCS.find(x => x.rxFz && x.rxFz.test(top));
+      if(!d) d = S1_DOCS.find(x => x.sig && x.sig.test(norm));
+    }
     let type = d ? d.key : null, cont = false;
     if(!type && prev && prevFile === p.file){ type = prev; cont = true; }
     if(d){ prev = d.key; prevFile = p.file; }
