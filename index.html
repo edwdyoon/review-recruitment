@@ -513,7 +513,13 @@
     <div id="sigListBox" style="margin-top:8px;"></div>
 
     <h3>6. 자료 옮기기 (다른 PC·노트북으로)</h3>
-    <p class="hint">이 PC에만 있는 자료를 <b>백업 파일 하나</b>로 내보내고, 다른 PC에서 불러옵니다. 신규·연장·승급 접수리스트 전체(연락처·이메일·신청서 상세 포함), 1차 평가·임시 저장·증빙 체크표, 불러온 위원 점수, <b>서명 이미지, 공간명·담당자 이름, 대상기업 명단</b>이 들어갑니다. 관리자 비밀번호와 위원 접속 정보는 넣지 않습니다.<br>
+    <p class="hint"><b>☁ 두레이 자동 백업</b> — 관리자로 로그인해 있으면 이 PC 자료가 바뀔 때마다(30초 안) 연결된 두레이 폴더에 <b>backup_admin.json</b> 하나로 자동 저장됩니다(관리자 비밀번호로 잠금). <b>노트북은 앱을 열고 관리자로 로그인만 하면</b> 자료가 없을 때 두레이에서 자동으로 내려받습니다. 다른 PC가 더 최신 자료를 올려 두었으면 덮어쓰지 않고 멈춘 뒤 어떻게 할지 묻습니다.</p>
+    <div class="srv-row">
+      <button type="button" onclick="bkUpload(false).then(r => { if(r === 'same') bkInfo('✅ 두레이 백업이 이미 최신입니다.'); else if(r === 'skip' && !bkHold) bkInfo('이 PC에 올릴 접수리스트가 없습니다.'); })">☁ 지금 두레이에 백업</button>
+      <button type="button" class="secondary" onclick="bkDownload(false)">☁ 두레이에서 내려받기</button>
+    </div>
+    <div class="muted" id="bkSrvInfo" style="margin:4px 0 10px;"></div>
+    <p class="hint"><b>📁 백업 파일(USB 등)</b> — 이 PC에만 있는 자료를 <b>백업 파일 하나</b>로 내보내고, 다른 PC에서 불러옵니다. 신규·연장·승급 접수리스트 전체(연락처·이메일·신청서 상세 포함), 1차 평가·임시 저장·증빙 체크표, 불러온 위원 점수, <b>서명 이미지, 공간명·담당자 이름, 대상기업 명단</b>이 들어갑니다. 관리자 비밀번호와 위원 접속 정보는 넣지 않습니다.<br>
       개인정보가 들어 있으니 <b>비밀번호를 정해 잠가서</b> 내보내세요(불러올 때 같은 비밀번호 필요). 불러오면 그 PC의 접수리스트·평가 자료가 백업 파일 내용으로 <b>바뀝니다</b>(서버 자료는 그대로).</p>
     <div class="srv-row">
       <input type="password" id="bkPwOut" placeholder="잠금 비밀번호(4자 이상)" autocomplete="new-password" style="max-width:200px;">
@@ -2593,21 +2599,105 @@ async function bkImport(f){
   }catch(e){ info.textContent = '⚠ 비밀번호가 맞지 않거나 파일이 손상되었습니다.'; return; }
   const n = file.counts || {};
   if(!confirm(`백업 파일(${new Date(file.savedAt).toLocaleString('ko-KR')} 저장)을 불러옵니다.\n신청자 ${n.applicants}건 · 평가 ${n.evaluations}건 · 서명 ${n.signatures}개\n\n이 PC의 접수리스트·평가 자료·서명·명단이 백업 파일 내용으로 바뀝니다(서버 자료는 그대로). 계속할까요?`)) return;
-  const mine = { applicants: DB.applicants.filter(a => a._srv), evaluations: DB.evaluations.filter(e => e._srv) };   // 위원 접속 사본은 유지
+  bkApply(payload);
+  $id('bkPwIn').value = '';
+  info.textContent = `✅ 불러옴 — 신청자 ${n.applicants}건 · 평가 ${n.evaluations}건 · 서명 ${n.signatures}개. 위원 결과를 최신으로 하려면 "3. 위원 결과 불러오기"를 한 번 더 누르세요.`;
+}
+// 백업 내용으로 이 브라우저 자료 바꾸기(위원 접속 사본은 유지)
+function bkApply(payload){
+  const mine = { applicants: DB.applicants.filter(a => a._srv), evaluations: DB.evaluations.filter(e => e._srv) };
   bkKeys().forEach(k => { if(k in payload.keys) localStorage.setItem(k, payload.keys[k]); else if(k !== EXAM_TYPE_KEY) localStorage.removeItem(k); });
   DB = loadDB();
   DB.applicants = (DB.applicants || []).concat(mine.applicants);
   DB.evaluations = (DB.evaluations || []).concat(mine.evaluations);
   saveDB();
-  $id('bkPwIn').value = '';
   const ex = localStorage.getItem(EXAM_TYPE_KEY);
   if(ex && ex !== currentExamType) setExamType(ex); else srvRerenderAll();
   try{ sigRender(); }catch(e){}
   try{ renderStage1Panel(); }catch(e){}
   try{ renderTargetCheck(); }catch(e){}
-  info.textContent = `✅ 불러옴 — 신청자 ${n.applicants}건 · 평가 ${n.evaluations}건 · 서명 ${n.signatures}개. 위원 결과를 최신으로 하려면 "3. 위원 결과 불러오기"를 한 번 더 누르세요.`;
+}
+async function bkEncrypt(pw, obj){
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const enc = new Uint8Array(await bkSubtle().encrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt), new TextEncoder().encode(JSON.stringify(obj))));
+  return { salt: bkB64(salt), iv: bkB64(iv), data: bkB64(enc) };
+}
+async function bkDecrypt(pw, f){
+  const plain = await bkSubtle().decrypt({ name: 'AES-GCM', iv: bkUnB64(f.iv) }, await bkKey(pw, bkUnB64(f.salt)), bkUnB64(f.data));
+  return JSON.parse(new TextDecoder().decode(plain));
 }
 document.getElementById('bkFile').addEventListener('change', e => { bkImport(e.target.files[0]); e.target.value = ''; });
+
+/* ---- 두레이 자동 백업: 관리자로 로그인해 있으면 자료가 바뀔 때 두레이 폴더(backup_admin.json)에 올림(관리자 비밀번호로 잠금).
+   자료가 없는 PC(노트북)에서 관리자로 로그인하면 자동으로 내려받음. 다른 PC가 더 최신 자료를 올려 두었으면 자동 백업을 멈추고 묻는다. */
+const BK_DEVICE_KEY = 'gbsa_device_id_v1', BK_SYNC_KEY = 'gbsa_backup_sync_v1';
+let bkBusy = false, bkHold = null;
+function bkDevice(){
+  let d = localStorage.getItem(BK_DEVICE_KEY);
+  if(!d){ d = 'PC-' + Array.from(crypto.getRandomValues(new Uint8Array(3))).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase(); localStorage.setItem(BK_DEVICE_KEY, d); }
+  return d;
+}
+function bkDeviceName(){ return bkDevice() + ' (' + ((/Windows|Macintosh|Android|iPhone|iPad|Linux/.exec(navigator.userAgent) || ['기기'])[0]) + ')'; }
+function bkSync(){ try{ return JSON.parse(localStorage.getItem(BK_SYNC_KEY) || '{}'); }catch(e){ return {}; } }
+function bkSetSync(o){ localStorage.setItem(BK_SYNC_KEY, JSON.stringify(Object.assign(bkSync(), o))); }
+const bkWhen = s => s ? new Date(s).toLocaleString('ko-KR') : '';
+function bkHasLocal(){ return DB.applicants.some(a => !a._srv); }
+function bkSrvMsg(e){ return /알 수 없는 요청/.test(e.message) ? '서버(Apps Script)를 새 버전으로 다시 배포해야 두레이 자동 백업을 쓸 수 있습니다.' : e.message; }
+function bkInfo(html){ const el = $id('bkSrvInfo'); if(el) el.innerHTML = html; }
+function bkHoldHtml(b){
+  return `⚠ 두레이에 <b>다른 PC(${escapeHtml(b.deviceName || '?')})</b>가 ${escapeHtml(bkWhen(b.savedAt))}에 올린 자료(신청자 ${(b.counts || {}).applicants ?? '?'}건)가 있어 이 PC의 자동 백업을 멈췄습니다.
+    <button type="button" class="small" onclick="bkDownload(false)">두레이 자료로 바꾸기</button>
+    <button type="button" class="secondary small" onclick="bkUpload(true)">이 PC 자료로 덮어쓰기</button>`;
+}
+async function bkUpload(force){
+  if(!srvIsAdmin() || bkBusy) return 'skip';
+  if(!force && (bkHold || !bkHasLocal())) return 'skip';   // 빈 PC가 두레이 자료를 덮어쓰지 않도록
+  const c = bkCollect(), hash = srvHash(JSON.stringify(c.keys));
+  if(!force && hash === bkSync().hash) return 'same';
+  if(force && bkHold && !confirm('두레이에 있는 다른 PC의 자료를 이 PC 자료로 덮어씁니다. 계속할까요?')) return 'skip';
+  bkBusy = true;
+  try{
+    const enc = await bkEncrypt(srvAdminPw(), { savedAt: new Date().toISOString(), keys: c.keys });
+    const r = await srvCall('adminBackupPut', { adminPw: srvAdminPw(), prevSavedAt: bkSync().savedAt || '', force: !!force,
+      backup: Object.assign({ deviceId: bkDevice(), deviceName: bkDeviceName(), counts: c.counts }, enc) });
+    if(r.conflict){ bkHold = r; bkInfo(bkHoldHtml(r)); return 'conflict'; }
+    bkHold = null;
+    bkSetSync({ savedAt: r.savedAt, hash });
+    bkInfo(`✅ 두레이에 자동 백업됨 · ${escapeHtml(bkWhen(r.savedAt))} · 신청자 ${c.counts.applicants}건 · 평가 ${c.counts.evaluations}건 · 서명 ${c.counts.signatures}개`);
+    return 'saved';
+  }catch(e){ bkInfo('⚠ 두레이 백업 실패: ' + escapeHtml(bkSrvMsg(e))); return 'error'; }
+  finally{ bkBusy = false; }
+}
+async function bkDownload(auto){
+  if(!srvIsAdmin()) return;
+  try{
+    const r = await srvCall('adminBackupGet', { adminPw: srvAdminPw() });
+    const b = r.backup;
+    if(!b){ bkInfo('두레이에 아직 백업이 없습니다. 자료가 있는 PC에서 관리자로 로그인하면 자동으로 올라갑니다.'); return; }
+    if(!auto && !confirm(`두레이 백업(${bkWhen(b.savedAt)} · ${b.deviceName || ''})을 내려받습니다.\n신청자 ${(b.counts || {}).applicants}건 · 평가 ${(b.counts || {}).evaluations}건 · 서명 ${(b.counts || {}).signatures}개\n\n이 PC의 접수리스트·평가 자료·서명·명단이 두레이 백업 내용으로 바뀝니다. 계속할까요?`)) return;
+    let payload;
+    try{ payload = await bkDecrypt(srvAdminPw(), b); }
+    catch(e){ bkInfo('⚠ 두레이 백업을 열 수 없습니다. 백업을 올린 뒤 관리자 비밀번호가 바뀌었으면 예전 PC에서 다시 올려 주세요.'); return; }
+    bkApply(payload);
+    bkHold = null;
+    bkSetSync({ savedAt: b.savedAt, hash: srvHash(JSON.stringify(bkCollect().keys)) });
+    bkInfo(`✅ 두레이에서 내려받음 · ${escapeHtml(bkWhen(b.savedAt))}에 ${escapeHtml(b.deviceName || '')}가 올린 자료 · 신청자 ${(b.counts || {}).applicants}건. 위원 결과를 최신으로 하려면 "3. 위원 결과 불러오기"를 누르세요.`);
+  }catch(e){ bkInfo('⚠ 두레이에서 내려받지 못했습니다: ' + escapeHtml(bkSrvMsg(e))); }
+}
+// 관리자 로그인 직후: 빈 PC면 자동으로 내려받고, 다른 PC가 더 최신 자료를 올려 두었으면 멈추고 묻는다
+async function bkCheckServer(){
+  if(!srvIsAdmin()) return;
+  try{
+    const b = (await srvCall('adminBackupGet', { adminPw: srvAdminPw(), metaOnly: true })).backup;
+    if(b && b.savedAt !== bkSync().savedAt && b.deviceId !== bkDevice()){
+      if(!bkHasLocal()) return bkDownload(true);
+      bkHold = b; bkInfo(bkHoldHtml(b)); return;
+    }
+    bkHold = null;
+    await bkUpload(false);
+  }catch(e){ bkInfo('⚠ 두레이 백업 확인 실패: ' + escapeHtml(bkSrvMsg(e))); }
+}
+setInterval(() => { if(!window.__noAutoBackup && srvIsAdmin()) bkUpload(false); }, 30000);
 function downloadBlob(blob, filename){
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -5639,11 +5729,13 @@ async function srvAdminLogin(){
     srvApplyUI();
     srvLoadEvaluators();
     showPage('eval');
+    if(!window.__noAutoBackup) bkCheckServer();
   }catch(e){ alert(e.message); }
 }
 function srvAdminLogout(){
   if(srvEvalDirty && !confirm('저장하지 않은 위원 목록 변경사항이 있습니다. 그래도 로그아웃할까요?')) return;
   srvSetAdminPw('');
+  bkHold = null; bkInfo('');
   aggViewUnlocked = false;
   srvEvaluatorsDraft = null;
   srvEvalDirty = false;
@@ -5841,6 +5933,8 @@ async function srvResetAll(){
   }
   // 이 브라우저의 자료도 모두 비운다(예전 오프라인 시험 자료 포함)
   DB = { applicants: [], evaluations: [], seq: 0 };
+  try{ localStorage.removeItem(BK_SYNC_KEY); }catch(e){}   // 두레이 백업도 휴지통으로 옮겨짐
+  bkHold = null;
   saveDB();
   localStorage.removeItem(CONFIRMED_EVALUATOR_KEY);
   srvSetSession(null);
@@ -5991,6 +6085,7 @@ if(srvOn()){
   applyConfirmedEvaluatorUI();
   srvApplyUI();
   if(srvIsAdmin()) srvLoadEvaluators();
+  if(srvIsAdmin() && !window.__noAutoBackup) bkCheckServer();
   if(srvEvalAuth()) srvPullForEvaluator();
   window.addEventListener('online', () => { if(srvEvalAuth()) srvPushPending(); });
 }
