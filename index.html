@@ -1210,7 +1210,31 @@ function cancelEditIntake(){
   document.getElementById('intakeCancelBtn').style.display = 'none';
 }
 
+// 등록된 접수리스트의 "수정": 연장·승급은 "접수리스트 만들기" 표로 불러와 고침(신청서에서 읽은 주소·입주기간 등도 함께)
+//   가·감점은 표 아래 "가·감점 수정" 버튼으로 ① 접수리스트 등록 양식에서
 function editApplicant(id){
+  const a = DB.applicants.find(x=>x.id===id);
+  if(!a) return;
+  const panel = $id('pdfIntakePanel');
+  if(!pdfNewMode() && panel && panel.style.display !== 'none' && !a._srv){ rpEditInPdf(a); return; }
+  editApplicantForm(id);
+}
+function rpEditInPdf(a){
+  if(pdfState.recs.length && !pdfState.editId && pdfState.mode === 'rp' && !confirm('"접수리스트 만들기"에 읽어 둔 신청서 결과가 있습니다.\n등록하지 않은 내용은 지워지고 이 기업 수정 화면으로 바뀝니다. 계속할까요?')) return;
+  const ap = a.apply || {};
+  const r = { exam: applicantExamType(a), track: a.track || '', targetTrack: a.targetTrack || '', company: a.company || '', ceo: a.ceo || '', room: a.room || '', item: a.item || '',
+    phone: a.phone || '', email: a.email || '', bizNo: ap.bizNo || '', corpNo: ap.corpNo || '', addr: ap.addr || '', emailStaff: ap.emailStaff || '',
+    curPeriod: ap.curPeriod || '', wantPeriod: ap.wantPeriod || '', applyDate: ap.applyDate || '', reason: ap.reason || '', sel: true, file: '(등록된 접수리스트)', editId: a.id };
+  r.warn = pdfWarnings(r);
+  pdfState = { recs: [r], files: [`✏️ 등록된 접수리스트의 "${a.company}" 수정 중`], blank: [], mode: 'rp', editId: a.id };
+  renderPdfResult();
+  $id('pdfResult').scrollIntoView({ behavior: 'smooth', block: 'start' });   // 수정 표로 바로 이동
+}
+function rpEditCancel(){
+  pdfState = { recs: [], files: [], blank: [] };
+  renderPdfResult();
+}
+function editApplicantForm(id){
   const a = DB.applicants.find(x=>x.id===id);
   if(!a) return;
   editingApplicantId = id;
@@ -1231,7 +1255,7 @@ function editApplicant(id){
   (a.penalties||[]).forEach(p=> addPenaltyRow(p.reason, p.score));
   document.getElementById('intakeSubmitBtn').textContent = '수정 저장';
   document.getElementById('intakeCancelBtn').style.display = 'inline-block';
-  window.scrollTo({top:0, behavior:'smooth'});
+  document.getElementById('section-intake').scrollIntoView({ behavior: 'smooth', block: 'start' });   // ① 접수리스트 등록 칸으로 이동
 }
 
 function deleteApplicant(id){
@@ -5215,18 +5239,22 @@ function renderPdfResult(){
       <td>${r.exam === '승급' ? sel(i, 'targetTrack', ['', '키움', '이룸'], r.targetTrack) : '-'}</td>
       ${PDF_COLS.map(([k, , w]) => `<td><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w * 13}px;"></td>`).join('')}
       <td class="pdf-warn" id="pdfWarn_${i}">${pdfWarnText(r)}</td></tr>`).join('');
-  box.innerHTML = `<div class="toolbar" style="margin-top:10px;"><h3 style="margin:0;">읽은 신청서 ${R.length}건 <span class="muted">(연장 ${nRenew} · 승급 ${nPromo})</span></h3></div>
+  const ed = pdfState.editId;
+  box.innerHTML = `<div class="toolbar" style="margin-top:10px;"><h3 style="margin:0;">${ed ? '✏️ 등록된 신청자 수정' : `읽은 신청서 ${R.length}건 <span class="muted">(연장 ${nRenew} · 승급 ${nPromo})</span>`}</h3></div>
     <p class="muted" style="margin:4px 0;">${pdfState.files.map(escapeHtml).join('<br>')}</p>
     ${pdfState.blank.length ? `<p class="pdf-warn">⚠ 글자가 없는 쪽(스캔 이미지 등): ${escapeHtml(pdfState.blank.join(' / '))} — 이 쪽에 신청서가 있다면 아래 표에 직접 추가하거나 "① 접수리스트 등록"에서 입력하세요.</p>` : ''}
     <p class="hint">칸을 눌러 바로 고칠 수 있습니다. "확인" 표시는 읽지 못한 칸입니다. 주소·법인등록번호·실무자 이메일·신청 사유는 엑셀에 함께 들어갑니다.</p>
     <div style="overflow-x:auto;"><table><thead><tr><th>등록</th><th>연번</th><th>구분</th><th>현재 트랙</th><th>신청 트랙</th>${PDF_COLS.map(([, l]) => `<th>${l}</th>`).join('')}<th>확인</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="16" class="empty">신청서 서식을 찾지 못했습니다.</td></tr>'}</tbody></table></div>
-    <div class="srv-row" style="margin-top:10px;">
+    <div class="srv-row" style="margin-top:10px;">${ed ? `
+      <button type="button" onclick="registerPdfIntake()">✔ 수정 저장</button>
+      <button type="button" class="secondary" onclick="rpEditCancel()">수정 취소</button>
+      <button type="button" class="secondary small" onclick="editApplicantForm('${ed}')">가·감점 수정 (① 접수리스트 등록 양식)</button>` : `
       <button type="button" class="secondary small" onclick="pdfAddRow()">+ 행 추가</button>
       <button type="button" onclick="printPdfIntakeList()">🖨 접수리스트 출력</button>
       <button type="button" class="secondary" onclick="exportPdfIntakeList()">엑셀 다운로드</button>
       <button type="button" onclick="registerPdfIntake()">✔ 체크한 기업을 접수리스트에 등록</button>
-      <button type="button" class="secondary small" onclick="pdfState={recs:[],files:[],blank:[]};renderPdfResult();">지우기</button>
+      <button type="button" class="secondary small" onclick="pdfState={recs:[],files:[],blank:[]};renderPdfResult();">지우기</button>`}
     </div>
     <div class="muted" id="pdfMsg" style="margin-top:6px;"></div>`;
   box.querySelectorAll('[data-pi]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
@@ -5526,6 +5554,20 @@ function registerPdfIntake(){
   if(!list.length){ alert('등록할 기업이 없습니다. "등록" 칸을 체크하세요.'); return; }
   const bad = list.filter(r => !r.company || !r.ceo || !(EXAM_TRACKS[r.exam] || []).includes(r.track) || (r.exam === '승급' && !(PROMO_TARGETS[r.track] || []).includes(r.targetTrack)));
   if(bad.length){ alert('기업명·대표자·트랙을 확인하세요(연장은 키움·이룸, 승급은 틔움→키움/이룸, 키움→이룸).\n- ' + bad.map(r => r.company || '(기업명 없음)').join('\n- ')); return; }
+  // 등록된 신청자 수정: 그 신청자만 고침(가·감점·1차 결과·서버 식별값 등은 그대로)
+  if(pdfState.editId){
+    const r = list[0], a = DB.applicants.find(x => x.id === pdfState.editId);
+    if(!a){ alert('수정할 신청자를 찾지 못했습니다(삭제되었을 수 있음).'); rpEditCancel(); return; }
+    Object.assign(a, { examType: r.exam, company: r.company, ceo: r.ceo, track: r.track, room: r.room || '', item: r.item || '', phone: r.phone || '', email: r.email || '',
+      apply: Object.assign({}, a.apply || {}, { bizNo: r.bizNo || '', corpNo: r.corpNo || '', addr: r.addr || '', emailStaff: r.emailStaff || '', curPeriod: r.curPeriod || '', wantPeriod: r.wantPeriod || '', applyDate: r.applyDate || '', reason: r.reason || '' }) });
+    if(r.exam === '승급') a.targetTrack = r.targetTrack; else delete a.targetTrack;
+    saveDB();
+    renderApplicantTable();
+    renderApplicantOptions();
+    rpEditCancel();
+    $id('pdfLog').textContent = `✅ "${a.company}" 수정 내용을 저장했습니다.`;
+    return;
+  }
   let added = 0, updated = 0;
   const cnt = { 연장:0, 승급:0 };
   list.forEach(r => {
