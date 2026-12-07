@@ -512,6 +512,21 @@
     </div>
     <div id="sigListBox" style="margin-top:8px;"></div>
 
+    <h3>6. 자료 옮기기 (다른 PC·노트북으로)</h3>
+    <p class="hint">이 PC에만 있는 자료를 <b>백업 파일 하나</b>로 내보내고, 다른 PC에서 불러옵니다. 신규·연장·승급 접수리스트 전체(연락처·이메일·신청서 상세 포함), 1차 평가·임시 저장·증빙 체크표, 불러온 위원 점수, <b>서명 이미지, 공간명·담당자 이름, 대상기업 명단</b>이 들어갑니다. 관리자 비밀번호와 위원 접속 정보는 넣지 않습니다.<br>
+      개인정보가 들어 있으니 <b>비밀번호를 정해 잠가서</b> 내보내세요(불러올 때 같은 비밀번호 필요). 불러오면 그 PC의 접수리스트·평가 자료가 백업 파일 내용으로 <b>바뀝니다</b>(서버 자료는 그대로).</p>
+    <div class="srv-row">
+      <input type="password" id="bkPwOut" placeholder="잠금 비밀번호(4자 이상)" autocomplete="new-password" style="max-width:200px;">
+      <button type="button" onclick="bkExport()">⬇ 백업 파일 내보내기</button>
+      <span class="muted" id="bkOutInfo"></span>
+    </div>
+    <div class="srv-row" style="margin-top:6px;">
+      <input type="password" id="bkPwIn" placeholder="백업 파일 비밀번호" autocomplete="off" style="max-width:200px;">
+      <input type="file" id="bkFile" accept=".json,application/json" style="display:none;">
+      <button type="button" class="secondary" onclick="document.getElementById('bkFile').click()">⬆ 백업 파일 불러오기</button>
+      <span class="muted" id="bkInInfo"></span>
+    </div>
+
   </div>
 
   <!-- ============ 연장·승급 1차 평가 (담당자) ============ -->
@@ -1066,7 +1081,7 @@ function loadDB(){
   }catch(e){}
   return { applicants: [], evaluations: [], seq: 0 };
 }
-function saveDB(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); }
+function saveDB(){ try{ rpSyncDual(); }catch(e){} localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); }
 function nextId(){ DB.seq = (DB.seq||0) + 1; return 'id_' + DB.seq; }
 
 /* ================= 접수리스트 등록 ================= */
@@ -1215,6 +1230,7 @@ function editApplicant(id){
 
 function deleteApplicant(id){
   if(!confirm('이 신청자를 삭제하시겠습니까? 관련 위원 평가 기록도 함께 삭제됩니다.')) return;
+  rpDualMarkDeleted([id]);
   DB.applicants = DB.applicants.filter(a=>a.id!==id);
   DB.evaluations = DB.evaluations.filter(e=>e.applicantId!==id);
   saveDB();
@@ -1294,7 +1310,7 @@ function renderApplicantTable(){
       <td>${idx+1}</td>
       <td>${a.no||'-'}</td>
       <td><span class="badge b-${a.track}">${a.track}</span>${a.targetTrack ? ' → ' + escapeHtml(a.targetTrack) : ''}</td>
-      <td class="left">${escapeHtml(a.company)}</td>
+      <td class="left">${escapeHtml(a.company)}${rpDualBadge(a)}</td>
       <td>${escapeHtml(a.ceo)}</td>
       <td>${escapeHtml(a.room||'-')}</td>
       <td class="left">${escapeHtml(a.item||'-')}</td>
@@ -1326,6 +1342,7 @@ function bulkDeleteApplicants(){
   if(!requestMasterPin('접수리스트 일괄 삭제')) return;
   const evalCount = DB.evaluations.filter(e=> ids.includes(e.applicantId)).length;
   if(!confirm(`선택한 ${ids.length}건의 신청자를 정말 삭제하시겠습니까?\n이와 연결된 위원 평가 기록 ${evalCount}건도 함께 영구 삭제되며, 되돌릴 수 없습니다.`)) return;
+  rpDualMarkDeleted(ids);
   DB.applicants = DB.applicants.filter(a=> !ids.includes(a.id));
   DB.evaluations = DB.evaluations.filter(e=> !ids.includes(e.applicantId));
   saveDB();
@@ -1599,7 +1616,8 @@ function renderApplicantOptions(){
     const opt = document.createElement('option');
     opt.value = a.id;
     const done = !!evaluatorName && DB.evaluations.some(e=> e.applicantId===a.id && String(e.round)===String(round) && e.evaluator===evaluatorName);
-    opt.textContent = `[${a.track}] ${a.company} (${a.ceo})` + (done ? ' — ✅ 평가완료' : '');
+    const dual = String(round) === '2' && (a._dual || rpDualActive(a));
+    opt.textContent = `[${a.track}] ${a.company} (${a.ceo})` + (dual ? ' — 승급 평가 점수 자동 적용' : (done ? ' — ✅ 평가완료' : ''));
     if(done){ opt.style.color = '#c0392b'; opt.style.fontWeight = 'bold'; }
     sel.appendChild(opt);
   });
@@ -1632,6 +1650,16 @@ function renderEvalForm(){
   if(currentExamType !== '신규' && String(round) === '1'){ renderStage1EvalForm(applicant, area); return; }   // 연장·승급 1차(담당자)
   const rubric = getRubric(applicant.track, round);
   if(!rubric){ area.innerHTML = '<p class="empty">이 트랙·회차의 평가표 서식이 아직 등록되지 않았습니다.</p>'; return; }
+  const twin = String(round) === '2' && (applicant._dual || rpDualActive(applicant));
+  if(twin){   // 연장·승급 동시 신청: 발표평가는 승급으로 하고 위원 점수를 그대로 가져옴
+    const ev = DB.evaluations.filter(e => e.applicantId === applicant.id && String(e.round) === '2');
+    area.innerHTML = `<h3>연장심사 2차 발표평가표 (키움) — ${escapeHtml(applicant.company)} (${escapeHtml(applicant.ceo)})</h3>
+      <p class="hint">이 기업은 <b>키움 승급(→이룸)을 함께 신청</b>해 발표평가를 <b>승급</b>으로 진행합니다. 위원별 승급 2차 점수가 이 연장 2차 평가표에 <b>자동 적용</b>됩니다(세부항목·배점 동일). 평가는 위쪽 <b>"승급"</b> 탭에서 입력하세요.<br>승급에서 탈락해도 연장 기준(1차 A + 2차 B ${RENEW_PASS}점 이상)을 충족하면 연장 승인입니다.</p>
+      <table class="score-table" style="max-width:520px;"><thead><tr><th>평가위원</th><th>2차 점수(B)</th><th>평가일</th></tr></thead><tbody>${ev.length
+        ? ev.map(e => `<tr><td>${escapeHtml(e.evaluator)}</td><td><b>${groupTotalA(e, rubric)}</b> / ${rubric.totalA}</td><td>${escapeHtml(e.date || '')}</td></tr>`).join('')
+        : '<tr><td colspan="3" class="empty">아직 승급 2차 평가 점수가 없습니다.</td></tr>'}</tbody></table>`;
+    return;
+  }
   if(rubric.levelForm){ renderLevelEvalForm(applicant, rubric, round, area); return; }   // 연장·승급 2차(등급 선택형)
   const bonusSum = sumBonus(applicant);
   const penaltySum = sumPenalty(applicant);
@@ -2512,6 +2540,74 @@ function buildXlsxBlob(sheetName, rows2D, merges, opts){
   return new Blob([zipBytes], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 
+/* ---- 자료 옮기기(백업 파일): 이 브라우저에 저장된 자료 → 파일 → 다른 PC ----
+   비밀번호로 잠금(PBKDF2-SHA256 25만 회 → AES-GCM 256). 관리자 비밀번호·위원 접속 정보는 넣지 않음 */
+const BK_TAG = 'gbsa-review-backup';
+const bkSubtle = () => window.__bkSubtle || crypto.subtle;   // 시험에서만 바꿔 끼움(헤드리스 시험 브라우저는 암호화가 멈춤)
+function bkKeys(){ return [STORAGE_KEY, RP_META_KEY, SIG_KEY, TC_KEY, EXAM_TYPE_KEY]; }
+const bkB64 = u8 => { let s = ''; for(let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const bkUnB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function bkKey(pw, salt){
+  const base = await bkSubtle().importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return bkSubtle().deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+function bkCollect(){
+  const keys = {};
+  bkKeys().forEach(k => { const v = localStorage.getItem(k); if(v != null) keys[k] = v; });
+  // 위원 기기용 서버 사본(_srv)은 빼고 담당자 자료만
+  const db = JSON.parse(keys[STORAGE_KEY] || '{"applicants":[],"evaluations":[],"seq":0}');
+  db.applicants = (db.applicants || []).filter(a => !a._srv);
+  db.evaluations = (db.evaluations || []).filter(e => !e._srv);
+  keys[STORAGE_KEY] = JSON.stringify(db);
+  return { keys, counts: { applicants: db.applicants.length, evaluations: db.evaluations.length, signatures: sigList().length } };
+}
+async function bkExport(){
+  const info = $id('bkOutInfo'), pw = $id('bkPwOut').value;
+  if(pw.length < 4){ alert('개인정보가 들어 있으므로 잠금 비밀번호(4자 이상)를 정해 주세요.'); return; }
+  try{
+    saveDB();
+    const c = bkCollect();
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const plain = new TextEncoder().encode(JSON.stringify({ savedAt: new Date().toISOString(), keys: c.keys }));
+    const enc = new Uint8Array(await bkSubtle().encrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt), plain));
+    const file = { app: BK_TAG, v: 1, savedAt: new Date().toISOString(), counts: c.counts, salt: bkB64(salt), iv: bkB64(iv), data: bkB64(enc) };
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = `심사평가_자료옮기기_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`;
+    downloadBlob(new Blob([JSON.stringify(file)], { type: 'application/json' }), name);
+    $id('bkPwOut').value = '';
+    info.textContent = `✅ "${name}" 저장 — 신청자 ${c.counts.applicants}건 · 평가 ${c.counts.evaluations}건 · 서명 ${c.counts.signatures}개 (다운로드 폴더 확인)`;
+  }catch(e){ info.textContent = '⚠ 내보내지 못했습니다: ' + e.message; }
+}
+async function bkImport(f){
+  const info = $id('bkInInfo');
+  if(!f) return;
+  let file;
+  try{ file = JSON.parse(await f.text()); }catch(e){ file = null; }
+  if(!file || file.app !== BK_TAG || !file.data){ info.textContent = '⚠ 이 앱의 백업 파일이 아닙니다.'; return; }
+  const pw = $id('bkPwIn').value;
+  if(!pw){ info.textContent = '⚠ 백업 파일을 만들 때 정한 비밀번호를 먼저 입력하세요.'; return; }
+  let payload;
+  try{
+    const plain = await bkSubtle().decrypt({ name: 'AES-GCM', iv: bkUnB64(file.iv) }, await bkKey(pw, bkUnB64(file.salt)), bkUnB64(file.data));
+    payload = JSON.parse(new TextDecoder().decode(plain));
+  }catch(e){ info.textContent = '⚠ 비밀번호가 맞지 않거나 파일이 손상되었습니다.'; return; }
+  const n = file.counts || {};
+  if(!confirm(`백업 파일(${new Date(file.savedAt).toLocaleString('ko-KR')} 저장)을 불러옵니다.\n신청자 ${n.applicants}건 · 평가 ${n.evaluations}건 · 서명 ${n.signatures}개\n\n이 PC의 접수리스트·평가 자료·서명·명단이 백업 파일 내용으로 바뀝니다(서버 자료는 그대로). 계속할까요?`)) return;
+  const mine = { applicants: DB.applicants.filter(a => a._srv), evaluations: DB.evaluations.filter(e => e._srv) };   // 위원 접속 사본은 유지
+  bkKeys().forEach(k => { if(k in payload.keys) localStorage.setItem(k, payload.keys[k]); else if(k !== EXAM_TYPE_KEY) localStorage.removeItem(k); });
+  DB = loadDB();
+  DB.applicants = (DB.applicants || []).concat(mine.applicants);
+  DB.evaluations = (DB.evaluations || []).concat(mine.evaluations);
+  saveDB();
+  $id('bkPwIn').value = '';
+  const ex = localStorage.getItem(EXAM_TYPE_KEY);
+  if(ex && ex !== currentExamType) setExamType(ex); else srvRerenderAll();
+  try{ sigRender(); }catch(e){}
+  try{ renderStage1Panel(); }catch(e){}
+  try{ renderTargetCheck(); }catch(e){}
+  info.textContent = `✅ 불러옴 — 신청자 ${n.applicants}건 · 평가 ${n.evaluations}건 · 서명 ${n.signatures}개. 위원 결과를 최신으로 하려면 "3. 위원 결과 불러오기"를 한 번 더 누르세요.`;
+}
+document.getElementById('bkFile').addEventListener('change', e => { bkImport(e.target.files[0]); e.target.value = ''; });
 function downloadBlob(blob, filename){
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2618,6 +2714,64 @@ function promoMetText(p){ return p ? (p.age ? '업력' + (p.met ? ` + 실적 ${p
 function rpRefer(a){
   if(applicantExamType(a) === '승급'){ const p = promoResult(a); return p ? p.refer : ''; }
   return (a.stage1 && a.stage1.refer) || '2차 상정';
+}
+/* ---- 키움 연장·승급 동시 신청 ----
+   키움 승급(→이룸) 신청 기업은 연장 접수리스트에도 자동으로 올린다(연장 1차 서류심사는 담당자가 따로 입력).
+   발표평가는 승급으로 하고, 위원별 승급 2차 점수를 연장 2차 평가표에 그대로 옮긴다(두 평가표의 세부항목·배점이 같음).
+   승급에서 탈락해도 연장 기준(1차 A + 2차 B ≥ 120점)을 충족하면 연장 승인. */
+function rpCoKey(s){ return String(s || '').replace(/\(주\)|㈜|주식회사|\s|[()]/g, '').toLowerCase(); }
+function rpSameCo(a, b){
+  const ca = String(a.ceo || '').replace(/\s/g, ''), cb = String(b.ceo || '').replace(/\s/g, '');
+  return !!rpCoKey(a.company) && rpCoKey(a.company) === rpCoKey(b.company) && (!ca || !cb || ca === cb);
+}
+// 연장(키움) 신청자와 같은 기업의 키움 승급 신청
+function rpPromoTwin(a){
+  if(!a || a._srv || applicantExamType(a) !== '연장' || a.track !== '키움') return null;
+  return DB.applicants.find(p => !p._srv && applicantExamType(p) === '승급' && p.track === '키움' && rpSameCo(a, p)) || null;
+}
+// 승급 1차 적합이면 승급으로 발표평가(연장 위원 목록에서 뺌). 승급 1차 부적합·미입력이면 연장으로 발표평가
+function rpDualActive(a){
+  const p = rpPromoTwin(a);
+  return p && (promoResult(p) || {}).result === '적합' ? p : null;
+}
+function rpRenewTwin(p){
+  if(!p || p._srv || applicantExamType(p) !== '승급' || p.track !== '키움') return null;
+  return DB.applicants.find(a => !a._srv && applicantExamType(a) === '연장' && a.track === '키움' && rpSameCo(a, p)) || null;
+}
+function rpSyncDual(){
+  if(!DB || !Array.isArray(DB.applicants) || !Array.isArray(DB.evaluations)) return;
+  const skip = DB.dualSkip || [];
+  // ① 키움 승급 신청자 → 연장 접수리스트(연장 쪽을 지운 기업은 다시 만들지 않음)
+  DB.applicants.filter(p => !p._srv && applicantExamType(p) === '승급' && p.track === '키움' && !rpRenewTwin(p) && !skip.includes(rpCoKey(p.company) + '|' + String(p.ceo || '').replace(/\s/g, ''))).forEach(p => {
+    DB.applicants.push({ id: nextId(), examType: '연장', no: p.no || '', company: p.company, ceo: p.ceo, track: '키움', room: p.room || '', item: p.item || '',
+      phone: p.phone || '', email: p.email || '', bonus: {}, penalties: [], apply: p.apply ? Object.assign({}, p.apply) : undefined, fromPromo: true, createdAt: new Date().toISOString() });
+  });
+  // ② 승급 2차 위원 점수 → 연장 2차 평가(위원별 사본, 매번 새로 만듦)
+  const keep = DB.evaluations.filter(e => !e._fromPromo), copies = [];
+  DB.applicants.forEach(a => {
+    const p = rpPromoTwin(a);
+    if(!p) return;
+    keep.filter(e => e.applicantId === p.id && String(e.round) === '2').forEach(e => {
+      if(keep.some(x => x.applicantId === a.id && String(x.round) === '2' && x.evaluator === e.evaluator)) return;   // 연장으로 따로 평가한 기록이 있으면 그대로 둠
+      copies.push({ id: 'dual_' + e.id, applicantId: a.id, round: 2, evaluator: e.evaluator, scores: Object.assign({}, e.scores), notes: Object.assign({}, e.notes),
+        opinion: e.opinion || '', date: e.date || '', _fromPromo: p.id });
+    });
+  });
+  if(copies.length || keep.length !== DB.evaluations.length) DB.evaluations = keep.concat(copies);
+}
+function rpDualMarkDeleted(ids){
+  DB.applicants.filter(a => ids.includes(a.id) && rpPromoTwin(a)).forEach(a => {
+    DB.dualSkip = DB.dualSkip || [];
+    DB.dualSkip.push(rpCoKey(a.company) + '|' + String(a.ceo || '').replace(/\s/g, ''));
+  });
+}
+function rpDualBadge(a){
+  return rpPromoTwin(a) ? ' <span class="badge b-이룸" title="키움 승급(→이룸)도 함께 신청 — 발표평가는 승급으로 하고 위원 점수를 연장 2차에 자동 적용">승급 동시</span>'
+    : (rpRenewTwin(a) ? ' <span class="badge b-키움" title="연장 접수리스트에도 자동 등록 — 승급 탈락 시 연장 기준 충족하면 연장 승인">연장 동시</span>' : '');
+}
+function rpCompanyCell(a){
+  const d = rpPromoTwin(a) ? ' (승급 동시)' : '';
+  return rpCell(a.company + d, escapeHtml(a.company) + (d ? ' <span class="muted">(승급 동시)</span>' : ''), 'left');
 }
 function fmtWon(v){ return (v === '' || v == null || isNaN(Number(v))) ? '-' : Number(v).toLocaleString('ko-KR'); }
 
@@ -3620,6 +3774,7 @@ function printStage1Sheets(ids){
 function rpModel(){
   const exam = currentExamType, trackFilter = $id('agg_track').value;
   const quotaRaw = $id('agg_quota').value, quota = quotaRaw !== '' ? parseInt(quotaRaw, 10) : null;
+  rpSyncDual();
   const ms = sortByTrackOrder(DB.applicants.filter(a => applicantExamType(a) === exam && (!trackFilter || a.track === trackFilter))).map(a => {
     const rubric = getRubric(a.track, '2');
     const evals = rubric ? DB.evaluations.filter(e => e.applicantId === a.id && String(e.round) === '2').sort((x, y) => x.evaluator.localeCompare(y.evaluator, 'ko')) : [];
@@ -3692,7 +3847,7 @@ function rpView(view){
     ms.forEach(m => {
       const st = m.a.stage1, sc = (st && st.scores) || {};
       const refer = st ? rpRefer(m.a) : '';
-      const row = [rpCell(m.a.track), rpCell(m.a.company, null, 'left'), rpCell(m.a.ceo),
+      const row = [rpCell(m.a.track), rpCompanyCell(m.a), rpCell(m.a.ceo),
         st ? rpCell(refer, `<span class="${refer === '상정불가' ? 'final-fail' : ''}">${refer}</span>`) : rpCell('미입력', '<span class="final-fail">미입력</span>'),
         ...items.map(k => rpCell(sc[k] != null ? sc[k] : '')),
         m.s1 ? rpCell(m.s1.complete ? m.s1.total : `입력 중(${m.s1.total})`, m.s1.complete ? `<b>${m.s1.total}</b>` : `<span class="final-warn">입력 중(${m.s1.total})</span>`) : rpCell('')];
@@ -3715,7 +3870,7 @@ function rpView(view){
       const s = m.a.stage1 || {}, c = s.checks || {}, v = s.vals || {}, p = m.p;
       const val = (k, txt) => rpCell(txt, `<span class="${c[k] ? 's1-met' : ''}">${escapeHtml(txt)}</span>`);
       const age = v.age || (p ? (c.age ? '충족' : '-') : '');
-      rows.push([rpCell(m.a.track), rpCell(m.a.company, null, 'left'), rpCell(m.a.ceo),
+      rows.push([rpCell(m.a.track), rpCompanyCell(m.a), rpCell(m.a.ceo),
         p ? rpCell(p.refer, `<span class="${p.refer === '상정불가' ? 'final-fail' : ''}">${p.refer}</span>`) : rpCell('미입력', '<span class="final-fail">미입력</span>'),
         p ? val('age', age) : rpCell(''),
         p ? val('sales', fmtWon(v.sales)) : rpCell(''),
@@ -3735,7 +3890,7 @@ function rpView(view){
     const rk = rank(ms, m => m.B);
     ms.forEach(m => {
       const has = m.scores.length > 0;
-      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCell(m.a.company, null, 'left'), rpCell(m.a.ceo), rpCell(m.evals.length),
+      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCompanyCell(m.a), rpCell(m.a.ceo), rpCell(m.evals.length),
         rpCell(m.evals.map((e, i) => `${e.evaluator} ${m.scores[i]}`).join(', ') || '-', null, 'left'),
         rpCell(has ? Math.max(...m.scores) : '-'), rpCell(has ? Math.min(...m.scores) : '-'),
         rpCell(m.t ? m.t.method : '-', m.t ? `<span style="font-size:11px;">${m.t.method}</span>${m.t.warn ? ' <span class="final-warn">⚠</span>' : ''}` : '-'),
@@ -3750,13 +3905,14 @@ function rpView(view){
     const rk = rank(ms, m => m.total);
     ms.forEach(m => {
       const st = RP_STATUS[m.status];
-      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCell(m.a.company, null, 'left'), rpCell(m.a.ceo),
+      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCompanyCell(m.a), rpCell(m.a.ceo),
         rpCell(m.A != null ? m.A : '-'), rpCell(m.B != null ? m.B.toFixed(2) : '-'),
         rpCell(m.total != null ? m.total.toFixed(2) : '-', m.total != null ? `<b>${m.total.toFixed(2)}</b>` : '-'),
         rpCell(st.연장, `<span class="${st.cls}">${st.연장}</span>`),
         m.evals.length ? btn('평가표', `printEvalSheets(['${m.a.id}'], '2')`) : noBtn()]);
     });
-    hint = `최종 점수 = 1차 서류심사(A) + 2차 발표평가 평점(B). <b>200점 만점 중 ${RENEW_PASS}점 이상이면 연장 승인</b>입니다. "평가표"는 위원별 공식 평가표(1차·2차·합계·서명란)를 출력합니다.`;
+    hint = `최종 점수 = 1차 서류심사(A) + 2차 발표평가 평점(B). <b>200점 만점 중 ${RENEW_PASS}점 이상이면 연장 승인</b>입니다. "평가표"는 위원별 공식 평가표(1차·2차·합계·서명란)를 출력합니다.`
+      + (ms.some(m => rpPromoTwin(m.a)) ? ` <b>(승급 동시)</b> 기업은 승급 발표평가의 위원별 점수를 2차(B)에 자동 적용했습니다 — 승급에 선정되면 승급, 탈락하면 이 연장 결과로 처리합니다.` : '');
     summary = `연장 승인 ${ms.filter(m => m.status === 'pass').length} · 미승인 ${ms.filter(m => m.status === 'fail').length} · 평가 미완료 ${ms.filter(m => m.status === 'pending').length}` + (ms.some(m => m.status === 'excluded') ? ` · 상정불가 ${ms.filter(m => m.status === 'excluded').length}` : '');
   } else {
     rpSortBy(ms, m => (m.p && m.p.result === '적합') ? m.B : null, dir);
@@ -3764,7 +3920,7 @@ function rpView(view){
     const rk = rank(ms, m => (m.p && m.p.result === '적합') ? m.B : null);
     ms.forEach(m => {
       const st = RP_STATUS[m.status];
-      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCell(m.a.company, null, 'left'), rpCell(m.a.ceo),
+      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCompanyCell(m.a), rpCell(m.a.ceo),
         rpCell(m.p ? m.p.result : '미입력', m.p ? `<span class="${m.p.result === '적합' ? 'final-pass' : 'final-fail'}">${m.p.result}</span>` : '<span class="final-warn">미입력</span>'),
         rpCell(m.B != null ? m.B.toFixed(2) : '-', m.B != null ? `<b>${m.B.toFixed(2)}</b>` : '-'),
         rpCell(st.승급, `<span class="${st.cls}">${st.승급}</span>`),
@@ -3955,9 +4111,9 @@ renderApplicantOptions = function(){
       return;
     }
     let ok;
-    if(a._srv) ok = a.s1ok !== false;
+    if(a._srv) ok = a.s1ok !== false && !a._dual;
     else if(currentExamType === '승급') ok = (promoResult(a) || {}).result === '적합';
-    else ok = rpRefer(a) !== '상정불가';
+    else ok = rpRefer(a) !== '상정불가' && !rpDualActive(a);
     if(!ok) o.remove();
   });
   if(sel.value && !Array.from(sel.options).some(o => o.value === sel.value)) sel.value = '';
@@ -5163,7 +5319,9 @@ function registerPdfIntake(){
   renderApplicantTable();
   renderApplicantOptions();
   const other = ['연장', '승급'].filter(x => x !== currentExamType && cnt[x]);
-  $id('pdfMsg').innerHTML = `✅ 연장 ${cnt.연장}건 · 승급 ${cnt.승급}건을 접수리스트에 반영했습니다(새로 등록 ${added}건, 기존 기업 갱신 ${updated}건).` + (other.length ? ` ${other.join('·')} 기업은 위쪽 "${other.join('·')}" 탭에서 확인하세요.` : '');
+  const dual = list.filter(r => r.exam === '승급' && r.track === '키움').length;
+  $id('pdfMsg').innerHTML = `✅ 연장 ${cnt.연장}건 · 승급 ${cnt.승급}건을 접수리스트에 반영했습니다(새로 등록 ${added}건, 기존 기업 갱신 ${updated}건).` + (other.length ? ` ${other.join('·')} 기업은 위쪽 "${other.join('·')}" 탭에서 확인하세요.` : '')
+    + (dual ? ` 키움 승급 신청서 ${dual}건은 <b>연장 접수리스트에도 "승급 동시"로 자동 등록</b>했습니다(승급 신청서 내용 기준).` : '');
 }
 (function(){
   const dz = $id('pdfDropZone');
@@ -5345,8 +5503,14 @@ async function srvPullForEvaluator(){
   try{
     const ap = await srvCall('getApplicants', Object.assign({ exam }, auth));
     const my = await srvCall('getMyEvals', Object.assign({ exam }, auth));
+    // 연장: 키움 승급(1차 적합)으로 배포된 기업은 승급으로 발표평가하므로 연장 목록에서 뺀다(연장 목록을 다시 배포하지 않아도 됨)
+    let promo = [];
+    if(exam === '연장'){
+      try{ promo = ((await srvCall('getApplicants', Object.assign({ exam: '승급' }, auth))).applicants || []).filter(x => x.track === '키움' && x.s1ok !== false); }catch(e){}
+    }
     DB.applicants = DB.applicants.filter(a => !(a._srv && applicantExamType(a) === exam));
-    (ap.applicants || []).forEach(x => DB.applicants.push(Object.assign({}, x, { id: x.sid, examType: exam, _srv: true })));
+    (ap.applicants || []).forEach(x => DB.applicants.push(Object.assign({}, x, { id: x.sid, examType: exam, _srv: true },
+      exam === '연장' && x.track === '키움' && promo.some(p => rpSameCo(x, p)) ? { _dual: true } : {})));
     // 이미 전송된 이 분류의 사본은 서버 내용으로 바꾼다(서버에서 지워진 평가가 기기에 남지 않도록). 미전송 평가는 유지
     const prefix = SRV_EXAM_CODE[exam] + '_';
     DB.evaluations = DB.evaluations.filter(e => !(e._srv && e._synced !== false && e.evaluator === auth.name && String(e.applicantId).indexOf(prefix) === 0));
@@ -5565,7 +5729,9 @@ async function srvPublish(){
   } else if(currentExamType === '연장'){
     const done = list.filter(a => { const s = stage1Total(a); return s && s.complete; }).length;
     const ex = list.filter(a => rpRefer(a) === '상정불가').length;
-    extra = `\n\n연장 1차 서류심사 입력 ${done}/${list.length}건이 함께 보관됩니다(위원에게는 보이지 않음).` + (ex ? `\n"상정불가" ${ex}건은 위원 평가 목록에 보이지 않습니다.` : '');
+    const dual = list.filter(a => rpDualActive(a)).length;
+    extra = `\n\n연장 1차 서류심사 입력 ${done}/${list.length}건이 함께 보관됩니다(위원에게는 보이지 않음).` + (ex ? `\n"상정불가" ${ex}건은 위원 평가 목록에 보이지 않습니다.` : '')
+      + (dual ? `\n키움 승급 동시 신청(승급 1차 적합) ${dual}건은 승급으로 발표평가하므로 연장 위원 목록에 보이지 않습니다(승급 점수를 연장에 자동 적용).` : '');
   }
   if(!confirm(`${EXAM_LABEL[currentExamType]} 신청자 ${list.length}건을 위원들에게 배포합니다.\n(이미 배포한 목록은 이 목록으로 바뀝니다. 연락처·이메일은 보내지 않습니다.)${extra}`)) return;
   list.forEach(srvEnsureSid);
@@ -5576,7 +5742,7 @@ async function srvPublish(){
     if(a.targetTrack) p.targetTrack = a.targetTrack;
     if(a.stage1) p.stage1 = a.stage1;   // 담당자 1차 결과 보관용(서버가 위원에게는 보내지 않음)
     if(currentExamType === '승급') p.s1ok = (promoResult(a) || {}).result === '적합';
-    if(currentExamType === '연장') p.s1ok = rpRefer(a) !== '상정불가';
+    if(currentExamType === '연장') p.s1ok = rpRefer(a) !== '상정불가' && !rpDualActive(a);   // 승급 1차 적합 동시 신청 기업은 승급으로 발표평가(연장 위원 목록에서 뺌)
     return p;
   });
   const info = document.getElementById('srvPublishInfo');
@@ -5601,6 +5767,15 @@ async function srvImportAll(){
       if(bySid[x.sid]){
         // 이 PC에 1차 결과가 없으면 서버에 보관된 1차 결과로 채운다
         if(!bySid[x.sid].stage1 && x.stage1){ bySid[x.sid].stage1 = x.stage1; if(x.targetTrack && !bySid[x.sid].targetTrack) bySid[x.sid].targetTrack = x.targetTrack; }
+        return;
+      }
+      // 이 PC에서 자동으로 만든 같은 기업(승급 동시 신청 → 연장)이 있으면 새로 만들지 않고 서버 목록과 연결
+      const same = DB.applicants.find(a => !a._srv && applicantExamType(a) === exam && !a.sid && a.track === x.track && rpSameCo(a, x));
+      if(same){
+        same.sid = x.sid;
+        if(!same.stage1 && x.stage1) same.stage1 = x.stage1;
+        if(x.targetTrack && !same.targetTrack) same.targetTrack = x.targetTrack;
+        bySid[x.sid] = same;
         return;
       }
       const a = Object.assign({}, x, { id: nextId(), examType: exam, phone: '', email: '', createdAt: new Date().toISOString() });
