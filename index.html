@@ -3298,6 +3298,11 @@ function rpIsFormText(text, ocr){
   const t = s1Norm(String(text || '')).replace(/\s/g, '').slice(0, ocr ? 400 : 260);
   return /입주(?:연장|승급)(?:\(?(?:연장|승급)\)?)?신[청정쳥]서/.test(t) && !/^.{0,20}사업계획서/.test(t);
 }
+// 스캔 쪽 글자 인식 결과가 신청서인지(제목을 못 읽어도 기업명·대표자 칸이 있으면 신청서) — 신청서를 찾을 때까지 앞쪽부터 인식할 때 씀
+function rpIsFormItems(items){
+  const t = (items || []).map(it => it.str).join(' ');
+  return rpIsFormText(t, true) || (/기\s*업\s*명/.test(t) && /대\s*표\s*자/.test(t) && /사\s*업\s*자/.test(t));
+}
 // 쪽마다 신청서 여부: 신청서 제목 쪽 + 제목 없이 이어지는 쪽(사업계획서·증빙 등 제목이 있는 쪽에서 끝)
 function rpFormPageFlags(pages){
   let inForm = false;
@@ -4309,7 +4314,16 @@ function ocrPrepCanvas(c, thr){
   x.putImageData(d, 0, 0);
   return c;
 }
-async function ocrPage(page){
+function ocrItems(data, H){
+  data = data || {};
+  if(Array.isArray(data.lines) && data.lines.length)
+    return data.lines.map(l => ({ str: String(l.text || '').replace(/\n/g, ' ').trim(), x: l.bbox.x0, y: H - l.bbox.y0, w: l.bbox.x1 - l.bbox.x0, h: Math.max(10, l.bbox.y1 - l.bbox.y0) })).filter(it => it.str);
+  return String(data.text || '').split('\n').filter(s => s.trim()).map((s, i) => ({ str: s, x: 0, y: 100000 - i * 40, w: s.length * 20, h: 30 }));
+}
+// opts.dual: 신청서 쪽은 두 가지 방식으로 읽음 — 표 칸을 세로 단으로 읽는 방식(제목·칸 이름을 덜 놓침) + 기본 방식
+//   돌려주는 값: { items, alt } — alt는 두 번째 방식 결과(칸마다 더 맞는 값을 고르는 데 씀)
+async function ocrPage(page, opts){
+  opts = opts || {};
   const v1 = page.getViewport({ scale: 1 });
   const vp = page.getViewport({ scale: Math.min(5, 2480 / v1.width) });   // A4 가로 약 2,480픽셀(300dpi 정도)
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
@@ -4317,11 +4331,10 @@ async function ocrPage(page){
   await page.render({ canvasContext: cx, viewport: vp }).promise;
   ocrPrepCanvas(c);
   const w = await ocrWorker();
-  const r = await w.recognize(c);
-  const H = c.height, data = r.data || {};
-  if(Array.isArray(data.lines) && data.lines.length)
-    return data.lines.map(l => ({ str: String(l.text || '').replace(/\n/g, ' ').trim(), x: l.bbox.x0, y: H - l.bbox.y0, w: l.bbox.x1 - l.bbox.x0, h: Math.max(10, l.bbox.y1 - l.bbox.y0) })).filter(it => it.str);
-  return String(data.text || '').split('\n').filter(s => s.trim()).map((s, i) => ({ str: s, x: 0, y: 100000 - i * 40, w: s.length * 20, h: 30 }));
+  const read = async psm => { await w.setParameters({ tessedit_pageseg_mode: psm }); return ocrItems((await w.recognize(c)).data, c.height); };
+  if(!opts.dual) return { items: await read('3') };
+  const items = await read('4'), alt = await read('3');
+  return { items, alt };
 }
 
 // opts.ocrAll: 스캔 쪽을 모두 인식(기본은 파일마다 첫 번째 스캔 쪽만 — 보통 신청서가 첫 쪽)
@@ -4338,13 +4351,16 @@ async function pdfExtractPages(file, opts){
     const items = tc.items.filter(it => typeof it.str === 'string').map(it => ({
       str: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0, h: it.height || Math.abs(it.transform[3]) || 10 }));
     const pg = { no: i, items };
-    if(items.map(it => it.str).join('').replace(/\s/g, '').length < 15){
+    // opts.forceOcr: 앞 N쪽은 글자 정보가 있어도 다시 인식(스캐너가 넣은 깨진 글자 정보 때문에 신청서를 못 찾은 경우)
+    if(items.map(it => it.str).join('').replace(/\s/g, '').length < 15 || (opts.forceOcr && i <= opts.forceOcr)){
       pg.scanned = true;
       // opts.ocrUntil: 신청서 쪽을 찾을 때까지 앞에서부터 인식(최대 opts.ocrMax쪽) — 신규는 체크리스트 다음 쪽에 신청서가 있음
-      const want = opts.ocrAll || (opts.ocrUntil ? (!found && scannedSeen < (opts.ocrMax || 6)) : scannedSeen === 0);
+      const want = opts.ocrAll || (opts.forceOcr && i <= opts.forceOcr) || (opts.ocrUntil ? (!found && scannedSeen < (opts.ocrMax || 6)) : scannedSeen === 0);
       if(want){
         if(opts.onOcr) opts.onOcr(i, doc.numPages);
-        pg.items = await ocrPage(page);
+        const o = await ocrPage(page, { dual: !!opts.ocrDual && !found });
+        pg.items = o.items;
+        if(o.alt) pg.itemsAlt = o.alt;
         pg.ocr = true;
         if(opts.ocrUntil && opts.ocrUntil(pg.items)) found = true;
       }
@@ -4405,7 +4421,8 @@ function pdfName(v){
   return (/^[가-힣\s]+$/.test(c) && c.replace(/\s/g, '').length <= 5) ? c.replace(/\s/g, '') : c;
 }
 function pdfDates(v){
-  const out = [], rx = /(20\d{2})\s*[.년\-\/]\s*(\d{1,2})\s*[.월\-\/]\s*(\d{1,2})/g;
+  // 글자 인식에서 "월"이 %·€로 읽히는 경우도 월로 봄(예: "2025년 8% 1Y" = 2025년 8월 1일)
+  const out = [], rx = /(20\d{2})\s*[.년\-\/]\s*(\d{1,2})\s*[.월\-\/%€]\s*(\d{1,2})/g;
   let m;
   while((m = rx.exec(String(v || '')))) out.push(`${m[1]}.${m[2].padStart(2, '0')}.${m[3].padStart(2, '0')}`);
   if(out.length >= 2) return out;
@@ -4525,14 +4542,19 @@ function parseApplicationsText(text, fz){
       const all = (body.slice(0, endF ? endF.s : body.length).replace(/\s*@\s*/g, '@').match(MAIL_RX) || []);
       email = all[0] || ''; emailStaff = all[1] || '';
     }
-    const sign = tail.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월?\s*\D{0,3}\s*(\d{1,2})\s*일/);
+    // 글자 인식: "2025년 . 5월 21Y", "2025년 5% 129"(일→9)처럼 읽힌 신청일도 찾음
+    let sign = tail.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월?\s*\D{0,3}\s*(\d{1,2})\s*일/);
+    if(!sign && fz){
+      sign = tail.match(/(20\d{2})\s*[년9]\s*[.\s_]{0,4}(\d{1,2})\s*[월%€9]\s*\D{0,3}?\s*(\d{1,2})\s*[일Y밀9%]/);
+      if(sign && (+sign[2] < 1 || +sign[2] > 12 || +sign[3] < 1 || +sign[3] > 31)) sign = null;
+    }
     const clean = fz ? pdfOcrClean : pdfClean;
     const reason = clean(String(raw.reason || '').split(/\s(?:[-·•]|1\s*\.)\s*입주\s*기간/)[0]).replace(/\s*(경기)?\s*창업혁신공간[^.。]{0,30}$/, '').trim();
     const track = ti.track || '';
     const rec = {
       exam, track, targetTrack: exam === '승급' ? (track === '키움' ? '이룸' : (track === '틔움' ? '키움' : '')) : '',
       company: clean(raw.company).replace(/^[:：]\s*/, ''), ceo: pdfName(fz ? pdfOcrClean(raw.ceo).split(/\s+(?=[A-Za-z0-9(])/)[0] : raw.ceo),
-      room: ti.room, item: clean(fz ? String(raw.product || '').split(/E\s*[-—–_]?\s*MAIL/i)[0].replace(/0\d{1,2}[\s\-—–.)]+\d{3,4}[\s\-—–.]+\d{4}/g, ' ') : raw.product),
+      room: ti.room, item: clean(fz ? String(raw.product || '').split(/E\s*[-—–_]?\s*MAIL/i)[0].replace(/\s*\S*@\S*[\s\S]*$/, '').replace(/0\d{1,2}[\s\-—–.)]+\d{3,4}[\s\-—–.]+\d{4}/g, ' ') : raw.product),
       bizNo: biz[0] ? `${biz[1]}-${biz[2]}-${biz[3]}` : clean(raw.bizNo),
       corpNo: corp[0] ? `${corp[1]}-${corp[2]}` : clean(raw.corpNo),
       addr: clean(fz ? String(raw.addr || '').replace(/\s(?:신청기업\s*)?[현형]\s*황[\s\S]*$/, '') : raw.addr), phone: phone[0] ? `${phone[1]}-${phone[2]}-${phone[3]}` : clean(raw.phone),
@@ -4563,10 +4585,12 @@ function pdfWarnings(r){
   if(!r.track) w.push('입주형태');
   if(r.exam === '승급' && !r.targetTrack) w.push('신청 트랙');
   if(!/^\d{3}-\d{2}-\d{5}$/.test(r.bizNo)) w.push('사업자번호');
-  if(!/^\d{4}\.\d{2}\.\d{2} ~ \d{4}\.\d{2}\.\d{2}$/.test(r.curPeriod || '')) w.push('현재 입주기간');
-  if(r.ocr && !/^\d{4}\.\d{2}\.\d{2} ~ \d{4}\.\d{2}\.\d{2}$/.test(r.wantPeriod || '')) w.push('희망 기간');
+  else if(r.ocr && !pdfBizNoOk(r.bizNo)) w.push('사업자번호 숫자');
+  if(r.ocr ? !pdfRangeOk(r.curPeriod) : !/^\d{4}\.\d{2}\.\d{2} ~ \d{4}\.\d{2}\.\d{2}$/.test(r.curPeriod || '')) w.push('현재 입주기간');
+  if(r.ocr && !pdfRangeOk(r.wantPeriod)) w.push('희망 기간');
   if(r.ocr && !/^[\w.+\-]+@[\w\-]+(\.[\w\-]+)+$/.test(r.email || '')) w.push('이메일');
   if(r.fromFileName) w.push('기업명(파일 이름으로 채움)');
+  if(r.trackFromName) w.push('입주형태(파일 이름으로 채움)');
   return w;
 }
 function pdfScore(recs){ return recs.reduce((s, r) => s + 10 - r.warn.length + (r.item ? 1 : 0) + (r.phone ? 1 : 0) + (r.email ? 1 : 0), 0); }
@@ -4588,22 +4612,116 @@ function pdfParseGroup(pages, fz){
   });
   return base;
 }
+/* ---- 스캔 신청서: 두 가지 방식으로 읽은 결과에서 칸마다 맞는 값을 고름 ----
+   - 사업자등록번호·법인등록번호는 끝자리 검증번호로 잘못 읽은 숫자를 가려냄
+   - 입주기간은 시작 < 끝, 현재 기간 끝 ≤ 희망 기간 시작인 쪽을 고름 */
+function pdfBizNoOk(v){
+  const d = String(v || '').replace(/\D/g, '');
+  if(d.length !== 10) return false;
+  const w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+  let s = 0;
+  for(let i = 0; i < 9; i++) s += Number(d[i]) * w[i];
+  s += Math.floor(Number(d[8]) * 5 / 10);
+  return (10 - s % 10) % 10 === Number(d[9]);
+}
+function pdfCorpNoOk(v){
+  const d = String(v || '').replace(/\D/g, '');
+  if(d.length !== 13) return false;
+  let s = 0;
+  for(let i = 0; i < 12; i++) s += Number(d[i]) * (i % 2 ? 2 : 1);
+  return (10 - s % 10) % 10 === Number(d[12]);
+}
+function pdfRangeOk(v){
+  const m = String(v || '').match(/^(\d{4})\.(\d{2})\.(\d{2}) ~ (\d{4})\.(\d{2})\.(\d{2})$/);
+  if(!m) return false;
+  const a = m[1] + m[2] + m[3], b = m[4] + m[5] + m[6], ya = +m[1], yb = +m[4];
+  return a < b && ya >= 2015 && yb <= 2035 && yb - ya <= 3 && +m[2] >= 1 && +m[2] <= 12 && +m[5] >= 1 && +m[5] <= 12;
+}
+const pdfMailOk = v => /^[\w.+\-]+@[\w\-]+(\.[\w\-]{2,})+$/.test(v || '') && /\.(com|net|kr|io|co|org|ai|me|biz|xyz|app|dev|info)$/i.test(v || '');
+const PDF_OCR_PICK = {
+  company: v => !!v && v.length <= 30 && !/기\s*업\s*명|대\s*표\s*자|사업자|\d{3}-\d{2}-\d{5}|[|%¥®@]/.test(v),
+  ceo: v => /^[가-힣]{2,4}$/.test(v || ''),
+  bizNo: pdfBizNoOk, corpNo: pdfCorpNoOk,
+  phone: v => /^0\d{1,2}-\d{3,4}-\d{4}$/.test(v || ''),
+  email: pdfMailOk, emailStaff: pdfMailOk,
+  applyDate: v => /^20[1-3]\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v || ''),
+  item: v => !!v && v.length <= 40 && !/E\s*-?\s*MA|[|¥®]/i.test(v),
+  addr: v => !!v && /[시군구]/.test(v) && !/[|¥®]/.test(v),
+  reason: v => !!v && v.length >= 4,
+};
+function pdfMergeOcr(a, b){
+  if(!b.length) return a;
+  if(!a.length) return b;
+  return a.map((r, i) => {
+    const o = b.find(x => pdfKey(x.company) && pdfKey(x.company) === pdfKey(r.company)) || b.find(x => x.bizNo && x.bizNo === r.bizNo) || (a.length === b.length ? b[i] : null);
+    if(!o) return r;
+    const m = Object.assign({}, r);
+    Object.keys(PDF_OCR_PICK).forEach(k => { const ok = PDF_OCR_PICK[k]; if(!ok(m[k]) && ok(o[k])) m[k] = o[k]; else if(!m[k] && o[k]) m[k] = o[k]; });
+    // 입주 형태: 호실 숫자까지 읽은 쪽
+    const roomOk = x => !!x.track && /\d/.test(x.room || '');
+    if(!roomOk(m) && roomOk(o)){ m.track = o.track; m.room = o.room; }
+    else if(!m.track && o.track){ m.track = o.track; m.room = o.room; }
+    // 입주 기간: 현재·희망 기간 조합 중 가장 앞뒤가 맞는 것
+    // 입주기간은 보통 수개월~2년: 너무 짧은 기간(예: "2025.07.31 ~ 2025.08.01")은 날짜를 잘못 짝지은 것
+    const longOk = v => pdfRangeOk(v) && (new Date(v.slice(13).replace(/\./g, '-')) - new Date(v.slice(0, 10).replace(/\./g, '-'))) / 864e5 >= 120;
+    let best = null;
+    [r.curPeriod, o.curPeriod].forEach(c => [r.wantPeriod, o.wantPeriod].forEach(w => {
+      const s = (pdfRangeOk(c) ? 2 : 0) + (pdfRangeOk(w) ? 2 : 0) + (longOk(c) ? 1 : 0) + (longOk(w) ? 1 : 0) + (pdfRangeOk(c) && pdfRangeOk(w) && c.slice(13) <= w.slice(0, 10) ? 1 : 0);
+      if(!best || s > best.s) best = { s, c, w };
+    }));
+    m.curPeriod = best.c; m.wantPeriod = best.w;
+    // 신청일: 희망 기간 시작 전 날짜만(뒤의 날짜는 기간 칸 숫자를 잘못 읽은 것)
+    const wantStart = pdfRangeOk(m.wantPeriod) ? m.wantPeriod.slice(0, 10).replace(/\./g, '-') : '9999';
+    const ad = [r.applyDate, o.applyDate].filter(v => PDF_OCR_PICK.applyDate(v) && v < wantStart);
+    m.applyDate = ad[0] || '';
+    if(m.exam !== o.exam && !m.track && o.track) m.exam = o.exam;
+    m.targetTrack = m.exam === '승급' ? (m.track === '키움' ? '이룸' : (m.track === '틔움' ? '키움' : '')) : '';
+    m.warn = pdfWarnings(m);
+    return m;
+  });
+}
 function parseApplicationsFromPages(pages){
-  const recs = pdfParseGroup(pages.filter(p => !p.ocr), false).concat(pdfParseGroup(pages.filter(p => p.ocr), true));
+  const ocrP = pages.filter(p => p.ocr);
+  let ocrRecs = pdfParseGroup(ocrP, true);
+  if(ocrP.some(p => p.itemsAlt)) ocrRecs = pdfMergeOcr(ocrRecs, pdfParseGroup(ocrP.map(p => Object.assign({}, p, { items: p.itemsAlt || p.items })), true));
+  const recs = pdfParseGroup(pages.filter(p => !p.ocr), false).concat(ocrRecs);
   const blank = pages.filter(p => !p.ocr && p.items.map(it => it.str).join('').replace(/\s/g, '').length < 15).map(p => p.no);
   return { recs, blank, ocrPages: pages.filter(p => p.ocr).map(p => p.no) };
 }
 
 // 스캔 인식으로 기업명을 잘못 읽었을 때: 기업별 파일 이름("4.에이엣_optimize.pdf" → 에이엣)을 기업명으로 씀
+// 파일 이름 나누기: "4.에이엣_optimize" → 에이엣, "205_키움_(주)리얼리웍스" → (주)리얼리웍스 · 키움 · 205호
+function pdfNameParts(fileName){
+  let s = String(fileName || '').replace(/\.(pdf|hwpx?)$/i, '');
+  const lead = s.match(/^\s*(\d+)\s*[.)_\-]\s*/);
+  if(lead) s = s.slice(lead[0].length);
+  let track = '';
+  const toks = s.split(/_+/).map(t => t.trim()).filter(Boolean).filter(t => {
+    if(/^(틔움|키움|이룸)$/.test(t)){ track = t; return false; }
+    return !/^(optimize|스캔|신청서류?|연장|승급|(연장|승급)\s*신청서)$/i.test(t);
+  });
+  const company = (toks[0] || '').replace(/(신청서류?|연장|승급|optimize|스캔)$/i, '').trim();
+  // 맨 앞 숫자는 트랙이 함께 적힌 "호실_트랙_기업" 형식일 때만 호실로 봄(그 밖에는 파일 순번)
+  return { company, track, roomNo: track && lead && lead[1].length >= 3 ? lead[1] : '' };
+}
 function pdfFileNameHint(recs, fileName){
   const ocr = recs.filter(r => r.ocr);
   if(ocr.length !== 1 || recs.length !== 1) return;
-  const hint = String(fileName || '').replace(/\.pdf$/i, '').replace(/^\s*\d+\s*[.)_\-]\s*/, '').split(/[_]/)[0].replace(/(신청서류?|연장|승급|optimize|스캔)$/i, '').trim();
-  if(!/^[가-힣A-Za-z][가-힣A-Za-z0-9&().\s]{1,29}$/.test(hint)) return;
-  const r = ocr[0], k = pdfKey(r.company);
+  const parts = pdfNameParts(fileName), r = ocr[0];
+  // 입주형태를 못 읽었으면 파일 이름의 트랙·호실로
+  if(!r.track && parts.track){
+    r.track = parts.track; r.room = parts.roomNo ? parts.roomNo + '호' : ''; r.trackFromName = true;
+    if(parts.track === '틔움') r.exam = '승급';
+    r.targetTrack = r.exam === '승급' ? (r.track === '키움' ? '이룸' : (r.track === '틔움' ? '키움' : '')) : '';
+    r.warn = pdfWarnings(r);
+  }
+  const hint = parts.company;
+  if(!/^[가-힣A-Za-z(㈜][가-힣A-Za-z0-9&().㈜\s]{1,29}$/.test(hint)) return;
+  const k = pdfKey(r.company);
   if(k && k.includes(pdfKey(hint))) return;
   r.companyOcr = r.company;
-  r.company = (/주식회사/.test(r.company) ? '주식회사 ' : '') + hint + (/\(\s*주\s*\)|주\)/.test(r.company) && !/주식회사/.test(r.company) ? '(주)' : '');
+  r.company = /\(\s*주\s*\)|㈜|주식회사/.test(hint) ? hint
+    : (/주식회사/.test(r.company) ? '주식회사 ' : '') + hint + (/\(\s*주\s*\)|주\)/.test(r.company) && !/주식회사/.test(r.company) ? '(주)' : '');
   r.fromFileName = true;
   r.warn = pdfWarnings(r);
 }
@@ -4932,15 +5050,29 @@ async function handlePdfFiles(fileList){
     try{
       // 신규: 신청서(제2호 서식)가 체크리스트 뒤에 있어서, 스캔 문서는 신청서 쪽을 찾을 때까지 앞에서부터 인식
       const hwp = hwpIsFile(f);
-      const pages = hwp ? await hwpExtractPages(f) : await pdfExtractPages(f, Object.assign({ ocrAll, onOcr: (i, tot) => { log.textContent = `${head} 스캔 문서 — ${i}/${tot}쪽 글자 인식 중…(쪽당 10초 안팎)`; } },
-        isNew ? { ocrUntil: newIsFormPage, ocrMax: 6 } : {}));
-      // 연장·승급: 신청서 제목 쪽(과 제목 없이 이어지는 쪽)만 읽음 — 사업계획서·증빙 쪽은 1차 서류평가의 자동 분석에서 처리
-      let usePages = pages, formNote = '';
-      if(!isNew && !hwp){
-        const fl = rpFormPageFlags(pages);
-        if(fl.some(Boolean)){ usePages = pages.filter((_, i) => fl[i]); if(usePages.length < pages.length) formNote = ` · 신청서 ${usePages.map(p => p.no).join(', ')}쪽만 읽음`; }
+      // 연장·승급 스캔 신청서: 신청서 쪽을 찾을 때까지 앞에서부터(최대 3쪽) 인식하고, 신청서 쪽은 두 가지 방식으로 읽어 맞는 값을 고름
+      const xopts = Object.assign({ ocrAll, onOcr: (i, tot) => { log.textContent = `${head} 스캔 문서 — ${i}/${tot}쪽 글자 인식 중…(쪽당 10~20초)`; } },
+        isNew ? { ocrUntil: newIsFormPage, ocrMax: 6 } : { ocrUntil: rpIsFormItems, ocrMax: 3, ocrDual: true });
+      const readPages = async ps => {
+        // 연장·승급: 신청서 제목 쪽(과 제목 없이 이어지는 쪽)만 읽음 — 사업계획서·증빙 쪽은 1차 서류평가의 자동 분석에서 처리
+        let usePages = ps, formNote = '';
+        if(!isNew && !hwp){
+          const fl = rpFormPageFlags(ps);
+          if(fl.some(Boolean)){ usePages = ps.filter((_, i) => fl[i]); if(usePages.length < ps.length) formNote = ` · 신청서 ${usePages.map(p => p.no).join(', ')}쪽만 읽음`; }
+        }
+        return { r: isNew ? parseNewApplicationsFromPages(ps) : parseApplicationsFromPages(usePages), formNote };
+      };
+      let pages = hwp ? await hwpExtractPages(f) : await pdfExtractPages(f, xopts);
+      let { r, formNote } = await readPages(pages);
+      // 신청서를 못 찾았는데 글자 정보가 있는 쪽이 있으면: 스캐너가 넣은 깨진 글자 정보일 수 있어 앞 2쪽을 그림으로 다시 인식
+      if(!hwp && !r.recs.filter(x => isNew || !pdfIsEmptyForm(x)).length && pages.some(p => !p.ocr)){
+        log.textContent = `${head} 신청서를 못 찾아 앞쪽을 스캔 글자로 다시 인식합니다…`;
+        try{
+          const pages2 = await pdfExtractPages(f, Object.assign({}, xopts, { forceOcr: Math.min(2, pages.length) }));
+          const again = await readPages(pages2);
+          if(again.r.recs.length){ pages = pages2; r = again.r; formNote = again.formNote + ' · 글자 정보가 깨져 있어 스캔으로 다시 읽음'; }
+        }catch(e){}
       }
-      const r = isNew ? parseNewApplicationsFromPages(pages) : parseApplicationsFromPages(usePages);
       const before = r.recs.length;
       if(!isNew) r.recs = r.recs.filter(x => !pdfIsEmptyForm(x));
       const skipped = before - r.recs.length;
