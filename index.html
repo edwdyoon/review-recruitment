@@ -3049,6 +3049,20 @@ function s1Classify(pages){
     return { file: p.file, no: p.no, type, cont, ocr: !!p.ocr, text, empty: text.replace(/\s/g, '').length < 15 };
   });
 }
+// 연장·승급 신청서 쪽(예: "창업혁신공간 남부권(수원) 입주 연장 신청서") — 쪽 머리 제목으로 판별
+function rpIsFormText(text, ocr){
+  const t = s1Norm(String(text || '')).replace(/\s/g, '').slice(0, ocr ? 400 : 260);
+  return /입주(?:연장|승급)(?:\(?(?:연장|승급)\)?)?신[청정쳥]서/.test(t) && !/^.{0,20}사업계획서/.test(t);
+}
+// 쪽마다 신청서 여부: 신청서 제목 쪽 + 제목 없이 이어지는 쪽(사업계획서·증빙 등 제목이 있는 쪽에서 끝)
+function rpFormPageFlags(pages){
+  let inForm = false;
+  return s1Classify(pages).map(c => {
+    if(rpIsFormText(c.text, c.ocr)) inForm = true;
+    else if(!c.cont || c.empty) inForm = false;
+    return inForm;
+  });
+}
 // 기업실적 현황표 기재값
 function s1ParsePerf(t){
   const T = String(t || '');
@@ -3086,16 +3100,22 @@ function s1Years(from, to){
 }
 function s1Analyze(a, pages){
   const ex = applicantExamType(a);
-  const cls = s1Classify(pages);
+  // 신청서 쪽은 접수리스트 만들 때 읽으므로 분석에서 빼고, 사업계획서부터 분석(신청서 제출 여부만 반영)
+  const formFlags = rpFormPageFlags(pages);
+  const formPages = pages.filter((_, i) => formFlags[i]);
+  const cls = s1Classify(pages.filter((_, i) => !formFlags[i]));
   const docs = {};
   S1_DOCS.forEach(d => { docs[d.key] = { n: 0, pages: [] }; });
+  formPages.forEach((p, i) => docs.apply.pages.push(`${p.file} ${p.no}쪽(신청서${i ? '' : ' — 분석 제외'})`));
+  if(formPages.length) docs.apply.n++;
   cls.forEach(c => { if(c.type){ docs[c.type].pages.push(`${c.file} ${c.no}쪽${c.cont ? '(이어짐)' : ''}`); if(!c.cont) docs[c.type].n++; } });
   const textOf = k => cls.filter(c => c.type === k).map(c => c.text).join('\n');
   const perf = s1ParsePerf(textOf('perf'));
   const hasPerf = docs.perf.n > 0;
-  const corp = /\d{6}-?\d{7}/.test(String((a.apply || {}).corpNo || '')) || /주식회사|㈜|\(주\)/.test(a.company || '');
-  const res = { exam: ex, docs, perf, hasPerf, corp, notes: [], sugg: {}, why: {},
-    files: Array.from(new Set(cls.map(c => c.file))), pageCount: cls.length, ocrPages: cls.filter(c => c.ocr).length,
+  const bk = s1BizKind(textOf('bizreg'), a);
+  const corp = bk ? bk.kind === '법인' : (/\d{6}-?\d{7}/.test(String((a.apply || {}).corpNo || '')) || /주식회사|㈜|\(주\)/.test(a.company || ''));
+  const res = { exam: ex, docs, perf, hasPerf, corp, bizKind: bk, notes: [], sugg: {}, why: {},
+    files: Array.from(new Set(pages.map(p => p.file))), pageCount: pages.length, formSkipped: formPages.length, ocrPages: cls.filter(c => c.ocr).length,
     unknown: cls.filter(c => !c.type && !c.empty).map(c => `${c.file} ${c.no}쪽`), at: new Date().toISOString() };
   if(ex === '연장'){
     const def = RENEW_STAGE1[a.track];
@@ -3155,8 +3175,27 @@ function s1Analyze(a, pages){
     res.why.employ = ids.size ? `4대보험 명부 ${ids.size}명` : (cm ? `가입자 수 ${cm[1]}명` : (emp ? '현황표 고용인원' : '고용 인원을 찾지 못함'));
   }
   // 필수 서류 누락
-  res.missing = S1_DOCS.filter(d => d.need === '필수' && !(d.key === 'corpreg' && !corp) && !docs[d.key].n).map(d => d.name);
+  res.missing = S1_DOCS.filter(d => d.need === '필수' && !s1NotForPerson(d.key, corp) && !docs[d.key].n).map(d => d.name);
   return res;
+}
+// 개인사업자는 법인등기부등본·표준재무제표증명 제출 대상 아님
+const s1NotForPerson = (key, corp) => !corp && (key === 'corpreg' || key === 'fin');
+// 사업자등록증으로 개인/법인 구분: 제목 괄호(법인사업자 / 일반·간이·면세 과세자) → 법인 전용 칸 → 사업자등록번호 가운데 두 자리(81~88 법인)
+function s1BizKind(bizText, a){
+  const t = s1Norm(bizText || '').replace(/\s/g, '');
+  const byNo = (s, src) => {
+    const m = String(s || '').replace(/\s/g, '').match(/(\d{3})-(\d{2})-(\d{5})/);
+    if(!m) return null;
+    const c = Number(m[2]);
+    return { kind: c >= 81 && c <= 88 ? '법인' : '개인', src };
+  };
+  if(t){
+    if(/법인사업자|법인명\(단체명\)|법인등록번호/.test(t)) return { kind: '법인', src: '사업자등록증' };
+    if(/개인사업자|일반과세자|간이과세자|면세사업자|생년월일/.test(t)) return { kind: '개인', src: '사업자등록증' };
+    const r = byNo(t, '사업자등록증 등록번호');
+    if(r) return r;
+  }
+  return byNo((a && a.apply || {}).bizNo, '신청서 사업자등록번호');
 }
 // 화면: 분석 상자(서류 체크표 + 평가표 자동 기입 근거)
 function s1RenderAna(a){
@@ -3169,13 +3208,14 @@ function s1RenderAna(a){
   const corp = r ? r.corp : (saved.docCorp != null ? saved.docCorp : true);
   const row = d => {
     const p = (refs[d.key] && refs[d.key].pages) || [];
-    const na = d.key === 'corpreg' && !corp;
-    return `<tr class="${st[d.key] ? 's1-on' : ''}"><td>${d.need === '필수' ? '<b>필수</b>' : '해당시'}</td><td class="left">${d.name}</td><td class="muted">${na ? '개인사업자 — 해당 없음' : d.note}</td>
+    const na = s1NotForPerson(d.key, corp);
+    return `<tr class="${st[d.key] ? 's1-on' : ''}"><td>${d.need === '필수' ? '<b>필수</b>' : '해당시'}</td><td class="left">${d.name}</td><td class="muted">${na ? '<b>개인사업자-해당없음</b>' : d.note}</td>
       <td><label class="s1-v"><input type="checkbox" data-doc="${d.key}" ${st[d.key] ? 'checked' : ''}> 제출</label></td>
-      <td class="left muted" style="font-size:11.5px;">${p.length ? escapeHtml(p.slice(0, 4).join(', ') + (p.length > 4 ? ` 외 ${p.length - 4}쪽` : '')) : (r ? '찾지 못함' : '')}</td></tr>`;
+      <td class="left muted" style="font-size:11.5px;">${p.length ? escapeHtml(p.slice(0, 4).join(', ') + (p.length > 4 ? ` 외 ${p.length - 4}쪽` : '')) : (na ? '개인사업자-해당없음' : (r ? '찾지 못함' : ''))}</td></tr>`;
   };
   const need = S1_DOCS.filter(d => d.need === '필수'), opt = S1_DOCS.filter(d => d.need !== '필수');
-  const miss = need.filter(d => !(d.key === 'corpreg' && !corp) && !st[d.key]).map(d => d.name);
+  const miss = need.filter(d => !s1NotForPerson(d.key, corp) && !st[d.key]).map(d => d.name);
+  const bk = r ? r.bizKind : saved.docBizKind;
   let why = '';
   if(r){
     if(ex === '연장'){
@@ -3198,7 +3238,7 @@ function s1RenderAna(a){
       <input type="file" id="s1FileInput" accept=".pdf,application/pdf" multiple style="display:none;">
       <div id="s1AnaLog" class="muted"></div>
     </div>
-    ${r ? `<p class="muted" style="margin:6px 0 0;">${escapeHtml(r.files.join(', '))} · ${r.pageCount}쪽${r.ocrPages ? ` (스캔 글자 인식 ${r.ocrPages}쪽 — 원본과 대조 필요)` : ''}${r.unknown.length ? ` · 종류를 못 정한 쪽: ${escapeHtml(r.unknown.slice(0, 6).join(', '))}${r.unknown.length > 6 ? ' …' : ''}` : ''}</p>` : ''}
+    ${r ? `<p class="muted" style="margin:6px 0 0;">${escapeHtml(r.files.join(', '))} · ${r.pageCount}쪽${r.formSkipped ? ` (신청서 ${r.formSkipped}쪽은 분석 제외 — 사업계획서부터 분석)` : ''}${bk ? ` · 사업자 구분: ${bk.kind}사업자(${escapeHtml(bk.src)})` : ''}${r.ocrPages ? ` (스캔 글자 인식 ${r.ocrPages}쪽 — 원본과 대조 필요)` : ''}${r.unknown.length ? ` · 종류를 못 정한 쪽: ${escapeHtml(r.unknown.slice(0, 6).join(', '))}${r.unknown.length > 6 ? ' …' : ''}` : ''}</p>` : ''}
     <div style="overflow-x:auto;"><table class="score-table s1-docs" style="margin-top:6px;"><thead><tr><th style="width:8%;">구분</th><th>제출서류</th><th style="width:16%;">비고</th><th style="width:9%;">제출 여부</th><th style="width:28%;">근거(파일·쪽)</th></tr></thead>
       <tbody>${need.map(row).join('')}${opt.map(row).join('')}</tbody></table></div>
     <p id="s1DocMiss" class="${miss.length ? 'pdf-warn' : 'muted'}" style="margin:4px 0;">${miss.length ? '⚠ 필수 서류 미확인: ' + escapeHtml(miss.join(', ')) : (Object.keys(st).length ? '✅ 필수 서류 모두 확인' : '')}</p>
@@ -3279,7 +3319,7 @@ function s1DocsForSave(a){
   const r = s1Ana[a.id], saved = a.stage1Draft || a.stage1 || {};
   const docs = Object.assign({}, s1DocsNow[a.id] || saved.docs || {});
   const refs = r ? Object.fromEntries(Object.entries(r.docs).filter(([, v]) => v.pages.length).map(([k, v]) => [k, { pages: v.pages.slice(0, 12) }])) : (saved.docRefs || {});
-  return { docs, docRefs: refs, docCorp: r ? r.corp : saved.docCorp, docAt: r ? r.at : saved.docAt };
+  return { docs, docRefs: refs, docCorp: r ? r.corp : saved.docCorp, docBizKind: r ? r.bizKind : saved.docBizKind, docAt: r ? r.at : saved.docAt };
 }
 
 /* ---- 출력(공식 서식) ---- */
@@ -4648,14 +4688,20 @@ async function handlePdfFiles(fileList){
       const hwp = hwpIsFile(f);
       const pages = hwp ? await hwpExtractPages(f) : await pdfExtractPages(f, Object.assign({ ocrAll, onOcr: (i, tot) => { log.textContent = `${head} 스캔 문서 — ${i}/${tot}쪽 글자 인식 중…(쪽당 10초 안팎)`; } },
         isNew ? { ocrUntil: newIsFormPage, ocrMax: 6 } : {}));
-      const r = isNew ? parseNewApplicationsFromPages(pages) : parseApplicationsFromPages(pages);
+      // 연장·승급: 신청서 제목 쪽(과 제목 없이 이어지는 쪽)만 읽음 — 사업계획서·증빙 쪽은 1차 서류평가의 자동 분석에서 처리
+      let usePages = pages, formNote = '';
+      if(!isNew && !hwp){
+        const fl = rpFormPageFlags(pages);
+        if(fl.some(Boolean)){ usePages = pages.filter((_, i) => fl[i]); if(usePages.length < pages.length) formNote = ` · 신청서 ${usePages.map(p => p.no).join(', ')}쪽만 읽음`; }
+      }
+      const r = isNew ? parseNewApplicationsFromPages(pages) : parseApplicationsFromPages(usePages);
       const before = r.recs.length;
       if(!isNew) r.recs = r.recs.filter(x => !pdfIsEmptyForm(x));
       const skipped = before - r.recs.length;
       if(hwp) r.blank = [];
       if(isNew) newFileNameHint(r.recs, f.name); else pdfFileNameHint(r.recs, f.name.replace(/\.hwpx?$/i, '.pdf'));
       r.recs.forEach(x => { x.file = f.name; x.sel = true; pdfState.recs.push(x); });
-      pdfState.files.push(`${f.name} (${hwp ? '한글 문서' : pages.length + '쪽'} · 신청서 ${r.recs.length}건${skipped ? ` · 빈 신청서 서식 ${skipped}건 건너뜀` : ''}${r.ocrPages.length ? ` · 스캔 문서 글자 인식 ${r.ocrPages.join(', ')}쪽` : ''})`);
+      pdfState.files.push(`${f.name} (${hwp ? '한글 문서' : pages.length + '쪽'} · 신청서 ${r.recs.length}건${formNote}${skipped ? ` · 빈 신청서 서식 ${skipped}건 건너뜀` : ''}${r.ocrPages.length ? ` · 스캔 문서 글자 인식 ${r.ocrPages.join(', ')}쪽` : ''})`);
       if(r.blank.length) pdfState.blank.push(`${f.name}: ${r.blank.length > 12 ? r.blank.slice(0, 12).join(', ') + ' … 외 ' + (r.blank.length - 12) + '쪽' : r.blank.join(', ') + '쪽'}`);
     }catch(e){
       pdfState.files.push(`${f.name} — ⚠ ${e.message}`);
