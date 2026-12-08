@@ -1777,7 +1777,7 @@ function renderEvalForm(){
 
   html += `<div class="sheet-footer" style="margin-top:10px;text-align:right;font-size:13px;">평가일 : <span id="footerDate"></span> &nbsp;&nbsp;&nbsp; 평가위원 : <span id="footerEvaluator"></span></div>`;
   html += `<div class="field" style="margin-top:12px;"><label>평가의견(종합, 자유서술)</label><textarea id="ev_opinion" rows="3" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;"></textarea></div>`;
-  html += `<button type="button" onclick="saveEvaluation()">평가 저장</button>`;
+  html += `<button type="button" onclick="saveEvaluation()">평가 저장</button> <button type="button" class="danger" id="evDeleteBtn" style="display:none;" onclick="deleteEvaluation(editingEvaluationId)">평가 삭제</button>`;
   html += `<h3 style="margin-top:20px;">이 신청자의 기존 위원 평가 기록</h3><div id="existingEvalList"></div>`;
 
   area.innerHTML = html;
@@ -1912,6 +1912,8 @@ function loadEvaluationToForm(evalId){
   const e = DB.evaluations.find(x=>x.id===evalId);
   if(!e) return;
   editingEvaluationId = evalId;
+  const delBtn = document.getElementById('evDeleteBtn');
+  if(delBtn) delBtn.style.display = evCanDelete() ? '' : 'none';
   document.getElementById('ev_evaluator').value = e.evaluator;
   document.getElementById('ev_date').value = e.date || todayStr();
   Object.keys(e.scores||{}).forEach(k=>{
@@ -2081,7 +2083,7 @@ function renderMyEvalResults(){
       <td>${escapeHtml(a.ceo)}</td>
       <td>${res}${a.stage1.docs && Object.keys(a.stage1.docs).length ? ` <span class="muted" title="증빙서류 자동 분석 후 담당자 확인">📎</span>` : ''}</td>
       <td>${escapeHtml(a.stage1.date || '-')}</td>
-      <td><button class="secondary small" onclick="rpGoStage1('${a.id}')">수정</button> <button class="secondary small" onclick="printStage1Sheets(['${a.id}'])">출력</button></td>
+      <td><button class="secondary small" onclick="rpGoStage1('${a.id}')">수정</button> <button class="secondary small" onclick="printStage1Sheets(['${a.id}'])">출력</button>${evCanDelete() ? ` <button class="danger small" onclick="deleteStage1Result('${a.id}')">삭제</button>` : ''}</td>
     </tr>`;
   });
   list.forEach(e=>{
@@ -2097,13 +2099,47 @@ function renderMyEvalResults(){
       <td>${escapeHtml(applicant.ceo)}</td>
       <td>${total} / ${rubric.totalA}</td>
       <td>${e.date||'-'}</td>
-      <td><button class="secondary small" onclick="jumpToEditEvaluation('${e.id}')">수정</button></td>
+      <td><button class="secondary small" onclick="jumpToEditEvaluation('${e.id}')">수정</button>${evCanDelete() ? ` <button class="danger small" onclick="deleteEvaluation('${e.id}')">삭제</button>` : ''}</td>
     </tr>`;
   });
   html += `</tbody></table></div>`;
   area.innerHTML = html;
 }
 
+// 평가 삭제: 관리자 화면에서만(위원 화면·위원 로그인 상태에서는 버튼을 숨김)
+function evCanDelete(){ return rpStage1Allowed(); }
+function evRefreshAll(){
+  renderApplicantOptions();
+  renderEvalForm();
+  renderAgg();
+  try{ renderApplicantTable(); }catch(e){}
+  try{ renderEvaluatorSelect(); renderMyEvalResults(); }catch(e){}
+}
+function deleteEvaluation(evalId){
+  if(!evCanDelete()){ alert('평가 삭제는 관리자 화면에서만 할 수 있습니다.'); return; }
+  const e = DB.evaluations.find(x => x.id === evalId);
+  if(!e){ alert('삭제할 평가를 찾지 못했습니다(이미 삭제되었을 수 있음).'); return; }
+  const a = DB.applicants.find(x => x.id === e.applicantId) || {};
+  const srvNote = e._fromServer ? '\n\n※ 서버에서 불러온 결과입니다. 이 화면에서만 지워지며, 서버의 위원 결과는 남아 있어 "위원 결과 불러오기"를 다시 하면 다시 들어옵니다.' : '';
+  if(!confirm(`아래 평가를 삭제할까요? 되돌릴 수 없습니다.\n\n위원: ${e.evaluator}\n회차: ${e.round}차\n기업: ${a.company || '-'}${srvNote}`)) return;
+  DB.evaluations = DB.evaluations.filter(x => x.id !== evalId);
+  if(editingEvaluationId === evalId) editingEvaluationId = null;
+  saveDB();
+  evRefreshAll();
+  alert('삭제되었습니다.');
+}
+// 연장·승급 1차(담당자) 결과 삭제 → 미입력 상태로
+function deleteStage1Result(id){
+  if(!evCanDelete()){ alert('평가 삭제는 관리자 화면에서만 할 수 있습니다.'); return; }
+  const a = DB.applicants.find(x => x.id === id);
+  if(!a || !a.stage1){ alert('삭제할 1차 평가 결과가 없습니다.'); return; }
+  if(!confirm(`"${a.company}"의 1차 서류평가 결과(평가자: ${a.stage1.evaluator || '-'})를 삭제할까요?\n1차 현황·집계에서 빠지고 "미입력"으로 돌아갑니다. 되돌릴 수 없습니다.` + (srvOn() ? '\n\n서버에 보관된 1차 결과도 지우려면 삭제 후 "접수리스트 배포"를 다시 누르세요.' : ''))) return;
+  delete a.stage1;
+  delete a.stage1Draft;
+  saveDB();
+  evRefreshAll();
+  alert('삭제되었습니다.');
+}
 function jumpToEditEvaluation(evalId){
   const ev = DB.evaluations.find(e=>e.id===evalId);
   if(!ev) return;
@@ -2929,7 +2965,7 @@ function renderLevelEvalForm(applicant, rubric, round, area){
   if(exam === '연장') html += `<p class="footer-note">※ 1차 서류심사(A, 100점)는 담당자가 입력하며, 최종 점수는 1차(A) + 2차 평점(B)으로 집계됩니다(200점 만점 중 ${RENEW_PASS}점 이상 연장 승인).</p>`;
   html += `<div class="sheet-footer" style="margin-top:10px;text-align:right;font-size:13px;">평가일 : <span id="footerDate"></span> &nbsp;&nbsp;&nbsp; 평가위원 : <span id="footerEvaluator"></span></div>`;
   html += `<div class="field" style="margin-top:12px;"><label>종합의견</label><textarea id="ev_opinion" rows="3" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;"></textarea></div>`;
-  html += `<button type="button" onclick="saveEvaluation()">평가 저장</button>`;
+  html += `<button type="button" onclick="saveEvaluation()">평가 저장</button> <button type="button" class="danger" id="evDeleteBtn" style="display:none;" onclick="deleteEvaluation(editingEvaluationId)">평가 삭제</button>`;
   html += `<h3 style="margin-top:20px;">이 신청자의 기존 위원 평가 기록</h3><div id="existingEvalList"></div>`;
   area.innerHTML = html;
   area.querySelectorAll('input[type=radio][name^="lv_"]').forEach(r => {
