@@ -1814,8 +1814,19 @@ function renderEvalForm(){
   syncFooter();
   updateSubtotals(rubric, bVal, round);
   renderExistingEvaluations(applicantId, round, rubric);
+  evAutoLoadMine(applicantId, round);
 }
 
+// 이미 평가한 기업을 고르면 저장된 평가를 불러온다(빈 평가표 대신) → 고친 뒤 "평가 저장"을 누르면 수정
+function evAutoLoadMine(applicantId, round){
+  const name = (document.getElementById('ev_evaluator').value || '').trim();
+  if(!name) return;
+  const e = DB.evaluations.find(x => x.applicantId === applicantId && String(x.round) === String(round) && x.evaluator === name);
+  if(!e) return;
+  loadEvaluationToForm(e.id);
+  const area = document.getElementById('evalFormArea');
+  if(area) area.insertAdjacentHTML('afterbegin', `<p id="evLoadedNote" style="margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#e6f4ea;color:#1d5e33;font-weight:600;">✅ "${escapeHtml(name)}" 위원이 이미 평가한 기업입니다 — 저장된 평가를 불러왔습니다(평가일 ${escapeHtml(e.date || '-')}). 고친 뒤 "평가 저장"을 누르면 수정됩니다.</p>`);
+}
 function syncFooter(){
   const d = document.getElementById('footerDate');
   const e = document.getElementById('footerEvaluator');
@@ -1824,6 +1835,11 @@ function syncFooter(){
 }
 document.getElementById('ev_date').addEventListener('input', syncFooter);
 document.getElementById('ev_evaluator').addEventListener('input', syncFooter);
+// 위원명을 바꿨을 때 그 위원의 저장된 평가가 있으면 불러옴
+document.getElementById('ev_evaluator').addEventListener('change', () => {
+  const id = document.getElementById('ev_applicant').value, r = document.getElementById('ev_round').value, nm = document.getElementById('ev_evaluator').value.trim();
+  if(id && nm && !editingEvaluationId && DB.evaluations.some(e => e.applicantId === id && String(e.round) === String(r) && e.evaluator === nm)) renderEvalForm();
+});
 
 function updateSubtotals(rubric, bVal, round){
   let grandTotal = 0;
@@ -2115,13 +2131,24 @@ function evRefreshAll(){
   try{ renderApplicantTable(); }catch(e){}
   try{ renderEvaluatorSelect(); renderMyEvalResults(); }catch(e){}
 }
-function deleteEvaluation(evalId){
+async function deleteEvaluation(evalId){
   if(!evCanDelete()){ alert('평가 삭제는 관리자 화면에서만 할 수 있습니다.'); return; }
   const e = DB.evaluations.find(x => x.id === evalId);
   if(!e){ alert('삭제할 평가를 찾지 못했습니다(이미 삭제되었을 수 있음).'); return; }
   const a = DB.applicants.find(x => x.id === e.applicantId) || {};
-  const srvNote = e._fromServer ? '\n\n※ 서버에서 불러온 결과입니다. 이 화면에서만 지워지며, 서버의 위원 결과는 남아 있어 "위원 결과 불러오기"를 다시 하면 다시 들어옵니다.' : '';
+  const srvNote = e._fromServer ? '\n\n※ 서버에 저장된 위원 결과에서도 지웁니다. 위원 화면에는 위원이 앱을 다시 열거나 화면으로 돌아오면 반영됩니다.' : '';
   if(!confirm(`아래 평가를 삭제할까요? 되돌릴 수 없습니다.\n\n위원: ${e.evaluator}\n회차: ${e.round}차\n기업: ${a.company || '-'}${srvNote}`)) return;
+  if(e._fromServer){
+    if(!srvIsAdmin()){ alert('서버에서 불러온 결과는 관리자 로그인 상태에서만 삭제할 수 있습니다.'); return; }
+    let evId = e._evId, sid = e._sid;
+    if(!evId || !sid){ const m = String(e.id).match(/^srvimp_(E\d{2,3})_(.+)_([12])$/); if(m){ evId = m[1]; sid = m[2]; } }
+    if(evId && sid) try{
+      await srvCall('adminDeleteEval', { adminPw: srvAdminPw(), exam: e._exam || currentExamType, evaluatorId: evId, applicantSid: sid, round: e.round });
+    }catch(err){
+      alert('서버에서 삭제하지 못했습니다: ' + err.message + (/알 수 없는 요청/.test(err.message) ? '\n\n앱스크립트(Code.gs)를 최신 버전(8)으로 바꾸고 "배포 관리 → 새 버전"으로 다시 배포해야 합니다.' : ''));
+      return;
+    }
+  }
   DB.evaluations = DB.evaluations.filter(x => x.id !== evalId);
   if(editingEvaluationId === evalId) editingEvaluationId = null;
   saveDB();
@@ -2136,6 +2163,7 @@ function deleteStage1Result(id){
   if(!confirm(`"${a.company}"의 1차 서류평가 결과(평가자: ${a.stage1.evaluator || '-'})를 삭제할까요?\n1차 현황·집계에서 빠지고 "미입력"으로 돌아갑니다. 되돌릴 수 없습니다.` + (srvOn() ? '\n\n서버에 보관된 1차 결과도 지우려면 삭제 후 "접수리스트 배포"를 다시 누르세요.' : ''))) return;
   delete a.stage1;
   delete a.stage1Draft;
+  a.stage1DelAt = new Date().toISOString();   // 서버 결과 불러오기 때 서버 보관본으로 다시 채우지 않음(다음 배포 때 서버에서도 빠짐)
   saveDB();
   evRefreshAll();
   alert('삭제되었습니다.');
@@ -2979,6 +3007,7 @@ function renderLevelEvalForm(applicant, rubric, round, area){
   syncFooter();
   updateSubtotals(rubric, 0, round);
   renderExistingEvaluations(applicant.id, round, rubric);
+  evAutoLoadMine(applicant.id, round);
 }
 function syncLevelRadios(){
   document.querySelectorAll('#evalFormArea .score-input[data-level="1"]').forEach(h => {
@@ -3251,6 +3280,7 @@ function saveStage1Draft(id){
   const o = collectStage1(a, false);
   o.draftAt = o.savedAt;
   a.stage1Draft = o;
+  delete a.stage1DelAt;
   saveDB();
   const msg = $id('s1FormMsg');
   if(msg) msg.innerHTML = `📝 "${escapeHtml(a.company)}" 1차 평가를 임시 저장했습니다 — 아직 전송 전입니다. 확인이 끝나면 "결과 전송"을 누르세요.`;
@@ -3265,6 +3295,7 @@ function saveStage1(id){
   o.sentAt = o.savedAt;
   a.stage1 = o;
   delete a.stage1Draft;
+  delete a.stage1DelAt;
   if(ex === '연장') rpSaveMeta({ evaluator: o.evaluator });
   else { a.targetTrack = o.target; rpSaveMeta({ evaluator: o.evaluator, chief: o.chief }); }
   saveDB();
@@ -6306,14 +6337,14 @@ async function srvImportAll(){
     (r.applicants || []).forEach(x => {
       if(bySid[x.sid]){
         // 이 PC에 1차 결과가 없으면 서버에 보관된 1차 결과로 채운다
-        if(!bySid[x.sid].stage1 && x.stage1){ bySid[x.sid].stage1 = x.stage1; if(x.targetTrack && !bySid[x.sid].targetTrack) bySid[x.sid].targetTrack = x.targetTrack; }
+        if(!bySid[x.sid].stage1 && !bySid[x.sid].stage1DelAt && x.stage1){ bySid[x.sid].stage1 = x.stage1; if(x.targetTrack && !bySid[x.sid].targetTrack) bySid[x.sid].targetTrack = x.targetTrack; }
         return;
       }
       // 이 PC에서 자동으로 만든 같은 기업(승급 동시 신청 → 연장)이 있으면 새로 만들지 않고 서버 목록과 연결
       const same = DB.applicants.find(a => !a._srv && applicantExamType(a) === exam && !a.sid && a.track === x.track && rpSameCo(a, x));
       if(same){
         same.sid = x.sid;
-        if(!same.stage1 && x.stage1) same.stage1 = x.stage1;
+        if(!same.stage1 && !same.stage1DelAt && x.stage1) same.stage1 = x.stage1;
         if(x.targetTrack && !same.targetTrack) same.targetTrack = x.targetTrack;
         bySid[x.sid] = same;
         return;
@@ -6343,7 +6374,7 @@ async function srvImportAll(){
         DB.evaluations = DB.evaluations.filter(e => !(e.applicantId === a.id && String(e.round) === String(x.round) && e.evaluator === res.name));
         DB.evaluations.push({ id: 'srvimp_' + res.evaluatorId + '_' + x.applicantSid + '_' + x.round, applicantId: a.id,
           round: Number(x.round), evaluator: res.name, scores: x.scores || {}, notes: x.notes || {},
-          opinion: x.opinion || '', date: x.date || '', _fromServer: true, _exam: exam });
+          opinion: x.opinion || '', date: x.date || '', _fromServer: true, _exam: exam, _evId: res.evaluatorId, _sid: x.applicantSid });
         added++;
         if(targetSids[x.applicantSid] && doneByRound[Number(x.round)]) doneByRound[Number(x.round)][x.applicantSid] = true;
       });
@@ -6536,6 +6567,12 @@ if(srvOn()){
   if(srvIsAdmin() && !window.__noAutoBackup) bkCheckServer();
   if(srvEvalAuth()) srvPullForEvaluator();
   window.addEventListener('online', () => { if(srvEvalAuth()) srvPushPending(); });
+  let srvLastPullAt = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState !== 'visible' || !srvEvalAuth() || Date.now() - srvLastPullAt < 60000) return;
+    srvLastPullAt = Date.now();
+    srvPullForEvaluator();
+  });
 }
 
 /* ---- Enter 키로 로그인 / 위원 추가 (한글 입력 조합 중인 Enter는 무시) ---- */
