@@ -142,6 +142,17 @@
   .card{border:1px solid var(--border);border-radius:4px;padding:24px 26px;box-shadow:none;}
   .card h2{font-size:17px;font-weight:800;color:var(--ink);border-left:4px solid var(--accent);padding-left:10px;}
   .card h3{color:var(--ink);}
+  /* 창 접기·펼치기: 제목줄을 누르면 접힘(상태는 이 브라우저에 기억) */
+  .card > h2, #srvAdminPanel > h3{cursor:pointer;user-select:none;position:relative;padding-right:84px;}
+  .card > h2:hover, #srvAdminPanel > h3:hover{opacity:.85;}
+  .card > h2::after, #srvAdminPanel > h3::after{content:'▾ 접기';position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:12px;font-weight:600;color:var(--muted,#888);border:1px solid var(--border);border-radius:12px;padding:1px 10px;background:#fff;}
+  .card.collapsed > h2::after, #srvAdminPanel > h3.sub-collapsed::after{content:'▸ 펼치기';color:var(--accent);border-color:var(--accent);}
+  .card.collapsed{padding-top:14px;padding-bottom:14px;}
+  .card.collapsed > h2{margin-bottom:0;}
+  .card.collapsed > :not(h2){display:none !important;}
+  .sub-hidden{display:none !important;}
+  .collapse-all{display:flex;gap:6px;justify-content:flex-end;margin:0 0 8px;}
+  .collapse-all button{font-size:12px;padding:3px 10px;}
   .tabs{gap:0;margin:40px 0 18px;border-bottom:2px solid #ececf1;}
   .tab-btn{border:none;background:transparent;border-radius:0;padding:12px 20px;font-size:14.5px;font-weight:600;color:#999;margin-bottom:-2px;border-bottom:2px solid transparent;}
   .tab-btn:hover{color:var(--ink);}
@@ -455,6 +466,7 @@
 </div>
 
 <div class="wrap" id="mainWrap">
+  <div class="collapse-all" id="collapseAllBar"><span class="muted" style="font-size:12px;align-self:center;">창 제목줄을 누르면 접고 펼 수 있습니다</span><button type="button" class="secondary" onclick="clAll(true)">▸ 모두 접기</button><button type="button" class="secondary" onclick="clAll(false)">▾ 모두 펼치기</button></div>
 
   <!-- ============ 서버 관리 (담당자, 서버 모드에서만 표시) ============ -->
   <div class="card" id="srvAdminPanel" style="display:none;">
@@ -5614,6 +5626,65 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     if(btn.dataset.tab === 'tab-agg') renderAgg();
   });
 });
+
+/* ================= 창 접기·펼치기 =================
+   - 창(.card) 제목줄(h2)을 누르면 접힘/펼침, 서버 관리 창은 안의 1~6번 항목(h3)도 각각
+   - 상태는 이 브라우저에 기억(다시 열어도 유지)
+   - 다른 기능이 접힌 창 안으로 화면을 옮기면(scrollIntoView) 그 창을 자동으로 펼침 */
+const COLLAPSE_KEY = 'gbsa_collapse_v1';
+function clState(){ try{ return JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || {}; }catch(e){ return {}; } }
+function clSave(s){ try{ localStorage.setItem(COLLAPSE_KEY, JSON.stringify(s)); }catch(e){} }
+function clCardKey(card){
+  if(!card.dataset.ckey){ const h = card.querySelector(':scope > h2'); card.dataset.ckey = card.id || ('h2:' + (h ? h.textContent.trim() : '')); }
+  return card.dataset.ckey;
+}
+function clSubKey(h3){ if(!h3.dataset.ckey) h3.dataset.ckey = 'srv:' + h3.textContent.trim(); return h3.dataset.ckey; }
+function clSetCard(card, on){ card.classList.toggle('collapsed', !!on); }
+function clSetSub(h3, on){
+  h3.classList.toggle('sub-collapsed', !!on);
+  for(let el = h3.nextElementSibling; el && el.tagName !== 'H3'; el = el.nextElementSibling) el.classList.toggle('sub-hidden', !!on);
+}
+function clApply(){
+  const s = clState();
+  document.querySelectorAll('.card').forEach(c => { if(c.querySelector(':scope > h2')) clSetCard(c, s[clCardKey(c)]); });
+  document.querySelectorAll('#srvAdminPanel > h3').forEach(h => clSetSub(h, s[clSubKey(h)]));
+}
+// 지금 화면에 보이는 창만 모두 접기/펼치기(서버 관리 안 항목은 펼칠 때 함께 펼침)
+function clAll(on){
+  const s = clState();
+  document.querySelectorAll('.card').forEach(c => {
+    if(!c.querySelector(':scope > h2') || c.offsetParent === null || c.id === 'noContentBanner') return;
+    clSetCard(c, on); s[clCardKey(c)] = on;
+  });
+  if(!on) document.querySelectorAll('#srvAdminPanel > h3').forEach(h => { clSetSub(h, false); s[clSubKey(h)] = false; });
+  clSave(s);
+}
+function clReveal(el){
+  if(!el || !el.closest) return;
+  const s = clState(); let changed = false;
+  const card = el.closest('.card');
+  if(card && card !== el && card.classList.contains('collapsed')){ clSetCard(card, false); s[clCardKey(card)] = false; changed = true; }
+  const hid = el.closest('.sub-hidden');
+  if(hid){
+    let h = hid.previousElementSibling;
+    while(h && h.tagName !== 'H3') h = h.previousElementSibling;
+    if(h){ clSetSub(h, false); s[clSubKey(h)] = false; changed = true; }
+  }
+  if(changed) clSave(s);
+}
+document.addEventListener('click', e => {
+  const h = e.target.closest && e.target.closest('.card > h2, #srvAdminPanel > h3');
+  if(!h || e.target.closest('a,button,input,select,label,textarea')) return;
+  const s = clState();
+  if(h.tagName === 'H2'){ const c = h.parentElement, on = !c.classList.contains('collapsed'); clSetCard(c, on); s[clCardKey(c)] = on; }
+  else { const on = !h.classList.contains('sub-collapsed'); clSetSub(h, on); s[clSubKey(h)] = on; }
+  clSave(s);
+});
+(function(){
+  const orig = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function(){ try{ clReveal(this); }catch(e){} return orig.apply(this, arguments); };
+})();
+clApply();
 
 /* ================= 초기 렌더 ================= */
 applyExamTypeUI();
