@@ -2997,7 +2997,8 @@ function renderStage1List(){
           ${has ? `<button type="button" class="secondary small" onclick="printStage1Sheets(['${a.id}'])">출력</button>` : ''}</td></tr>`;
   });
   box.innerHTML = `<div class="toolbar" style="margin-top:6px;"><h3 style="margin:0;">신청 기업 ${apps.length}개사 · 입력 완료 ${done}개사</h3>
-      <button type="button" class="secondary small" onclick="printStage1Sheets(null)">🖨 1차 평가표 일괄 출력</button></div>
+      <button type="button" class="secondary small" onclick="printStage1Sheets(null)">🖨 1차 평가표 일괄 출력</button>
+      <button type="button" class="secondary small" onclick="downloadS1AnaXlsx()">📊 증빙서류 자동 분석 결과표 일괄 다운로드(엑셀)</button></div>
     <div style="overflow-x:auto;"><table><thead><tr><th>연번</th><th>${ex === '승급' ? '현재 → 신청' : '트랙'}</th><th>기업명</th><th>대표자</th>
       <th>${ex === '연장' ? '1차 점수(A)' : '적합 여부'}</th><th>상정 여부</th><th>${ex === '연장' ? '평가자' : '평가위원(담당)'}</th><th>관리</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="muted" id="stage1Msg" style="margin-top:6px;"></div>`;
@@ -3604,7 +3605,65 @@ function s1DocsForSave(a){
   const r = s1Ana[a.id], saved = a.stage1Draft || a.stage1 || {};
   const docs = Object.assign({}, s1DocsNow[a.id] || saved.docs || {});
   const refs = r ? Object.fromEntries(Object.entries(r.docs).filter(([, v]) => v.pages.length).map(([k, v]) => [k, { pages: v.pages.slice(0, 12) }])) : (saved.docRefs || {});
-  return { docs, docRefs: refs, docCorp: r ? r.corp : saved.docCorp, docBizKind: r ? r.bizKind : saved.docBizKind, docAt: r ? r.at : saved.docAt };
+  return { docs, docRefs: refs, docCorp: r ? r.corp : saved.docCorp, docBizKind: r ? r.bizKind : saved.docBizKind, docAt: r ? r.at : saved.docAt,
+    docAna: r ? s1AnaSummary(r) : saved.docAna };
+}
+// 결과표용 분석 요약(저장용 — 쪽 글자는 빼고 판단 근거만)
+function s1AnaSummary(r){
+  if(!r) return null;
+  const o = { exam: r.exam, files: (r.files || []).slice(0, 20), pageCount: r.pageCount, formSkipped: r.formSkipped, ocrPages: r.ocrPages,
+    unknown: (r.unknown || []).slice(0, 20), missing: r.missing || [], sugg: Object.assign({}, r.sugg), why: Object.assign({}, r.why), at: r.at };
+  if(r.exam !== '연장') Object.assign(o, { found: r.found || '', years: r.years, sales: r.sales, invest: r.invest, employ: r.employ });
+  return o;
+}
+
+/* ---- 증빙서류 자동 분석 결과표: 전체 기업 한 번에 엑셀로 ---- */
+function s1AnaTableRows(ex){
+  const apps = sortByTrackOrder(DB.applicants.filter(a => !a._srv && applicantExamType(a) === ex));
+  const items = [['patent', '특허 및 인증'], ['rules', '제규정 준수'], ['invest', '투자실적'], ['employ', '고용(키움 고용충족·이룸 신규고용)'], ['sales', '매출 성장률']];
+  const head = ['연번', ex === '승급' ? '현재 → 신청' : '트랙', '기업명', '대표자', '분석 상태', '사업자 구분', '분석 파일', '쪽수', '스캔 인식 쪽']
+    .concat(S1_DOCS.map(d => `${d.name}(${d.need})`), ['필수 서류 미확인']);
+  if(ex === '연장') items.forEach(([, l]) => head.push(l + ' 자동 배점', l + ' 근거'));
+  else head.push('업력', '매출액', '투자금액', '고용인원');
+  head.push('종류를 못 정한 쪽', '분석 일시');
+  let analyzed = 0;
+  const rows = apps.map((a, i) => {
+    const saved = a.stage1Draft || a.stage1 || {};
+    const r = s1Ana[a.id] ? s1AnaSummary(s1Ana[a.id]) : saved.docAna;
+    const st = s1DocsNow[a.id] || saved.docs || {};
+    const hasDocs = Object.keys(st).length > 0;
+    const corp = s1Ana[a.id] ? s1Ana[a.id].corp : (saved.docCorp != null ? saved.docCorp : true);
+    const bk = s1Ana[a.id] ? s1Ana[a.id].bizKind : saved.docBizKind;
+    if(r) analyzed++;
+    const status = r ? (s1Ana[a.id] ? '분석함(아직 저장 전)' : (a.stage1 ? '분석·결과 전송' : '분석·임시 저장')) : (hasDocs ? '서류 직접 체크' : '분석 안 함');
+    const row = [i + 1, ex === '승급' ? `${a.track} → ${a.targetTrack || saved.target || '?'}` : a.track, a.company, a.ceo, status,
+      bk ? `${bk.kind}사업자(${bk.src})` : '', r ? r.files.join(', ') : '', r ? r.pageCount : '', r ? (r.ocrPages || 0) : ''];
+    S1_DOCS.forEach(d => row.push(s1NotForPerson(d.key, corp) ? '해당없음' : (hasDocs ? (st[d.key] ? 'O' : 'X') : '')));
+    const miss = hasDocs ? S1_DOCS.filter(d => d.need === '필수' && !s1NotForPerson(d.key, corp) && !st[d.key]).map(d => d.name) : [];
+    row.push(hasDocs ? (miss.length ? miss.join(', ') : '없음') : '');
+    if(ex === '연장') items.forEach(([k]) => { row.push(r && r.sugg[k] != null ? r.sugg[k] : (r ? '직접 선택' : '')); row.push(r ? (r.why[k] || '') : ''); });
+    else {
+      row.push(r ? (r.found ? `${r.found} 개업 · 창업 ${Number(r.years).toFixed(1)}년` : '개업일을 찾지 못함') : '');
+      row.push(r ? (r.sales != null ? fmtWon(r.sales) + '원 · ' : '') + (r.why.sales || '') : '');
+      row.push(r ? (r.invest ? fmtWon(r.invest) + '원 · ' : '') + (r.why.invest || '') : '');
+      row.push(r ? (r.employ ? r.employ + '명 · ' : '') + (r.why.employ || '') : '');
+    }
+    row.push(r ? (r.unknown || []).join(', ') : '', r && r.at ? String(r.at).replace('T', ' ').slice(0, 16) : '');
+    return row;
+  });
+  return { head, rows, analyzed, total: apps.length };
+}
+function downloadS1AnaXlsx(){
+  const ex = currentExamType;
+  if(ex === '신규') return;
+  const t = s1AnaTableRows(ex);
+  const msg = $id('stage1Msg');
+  if(!t.total){ if(msg) msg.textContent = '등록된 신청 기업이 없습니다.'; return; }
+  const title = `${ex} 1차 서류심사 — 증빙서류 자동 분석 결과표 (${todayStr()} · 분석 ${t.analyzed}/${t.total}개사 · 담당자 확인용 초안)`;
+  const rows2D = [[title]].concat([t.head], t.rows);
+  const last = colIndexToLetters(t.head.length - 1);
+  downloadBlob(buildXlsxBlob(`${ex}_증빙분석결과`, rows2D, [`A1:${last}1`], { titleRows: 1, headerRows: 1 }), `${ex}_증빙서류_자동분석_결과표_${todayStr()}.xlsx`);
+  if(msg) msg.textContent = `📊 증빙서류 자동 분석 결과표를 내려받았습니다 — ${t.total}개사 중 분석 결과가 있는 기업 ${t.analyzed}개사.` + (t.analyzed < t.total ? ' (분석 안 한 기업은 빈칸)' : '');
 }
 
 /* ---- 출력(공식 서식) ---- */
