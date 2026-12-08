@@ -2998,6 +2998,7 @@ function renderStage1List(){
   });
   box.innerHTML = `<div class="toolbar" style="margin-top:6px;"><h3 style="margin:0;">신청 기업 ${apps.length}개사 · 입력 완료 ${done}개사</h3>
       <button type="button" class="secondary small" onclick="printStage1Sheets(null)">🖨 1차 평가표 일괄 출력</button>
+      <button type="button" class="secondary small" onclick="downloadS1DocCheckXlsx()">📋 제출서류 체크표 일괄 다운로드(엑셀)</button>
       <button type="button" class="secondary small" onclick="downloadS1AnaXlsx()">📊 증빙서류 자동 분석 결과표 일괄 다운로드(엑셀)</button></div>
     <div style="overflow-x:auto;"><table><thead><tr><th>연번</th><th>${ex === '승급' ? '현재 → 신청' : '트랙'}</th><th>기업명</th><th>대표자</th>
       <th>${ex === '연장' ? '1차 점수(A)' : '적합 여부'}</th><th>상정 여부</th><th>${ex === '연장' ? '평가자' : '평가위원(담당)'}</th><th>관리</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -3604,7 +3605,7 @@ function s1MarkConfirmed(a){
 function s1DocsForSave(a){
   const r = s1Ana[a.id], saved = a.stage1Draft || a.stage1 || {};
   const docs = Object.assign({}, s1DocsNow[a.id] || saved.docs || {});
-  const refs = r ? Object.fromEntries(Object.entries(r.docs).filter(([, v]) => v.pages.length).map(([k, v]) => [k, { pages: v.pages.slice(0, 12) }])) : (saved.docRefs || {});
+  const refs = r ? Object.fromEntries(Object.entries(r.docs).filter(([, v]) => v.pages.length).map(([k, v]) => [k, { pages: v.pages.slice(0, 40) }])) : (saved.docRefs || {});
   return { docs, docRefs: refs, docCorp: r ? r.corp : saved.docCorp, docBizKind: r ? r.bizKind : saved.docBizKind, docAt: r ? r.at : saved.docAt,
     docAna: r ? s1AnaSummary(r) : saved.docAna };
 }
@@ -3652,6 +3653,45 @@ function s1AnaTableRows(ex){
     return row;
   });
   return { head, rows, analyzed, total: apps.length };
+}
+// 화면의 "제출서류 체크표"(구분·제출서류·비고·제출 여부·근거) — 기업마다 서류 14줄, 전체 기업을 한 표로
+function s1DocCheckRows(ex){
+  const apps = sortByTrackOrder(DB.applicants.filter(a => !a._srv && applicantExamType(a) === ex));
+  const head = ['연번', ex === '승급' ? '현재 → 신청' : '트랙', '기업명', '대표자', '구분', '제출서류', '비고', '제출 여부', '근거(파일·쪽)'];
+  const rows = [], spans = [];
+  let checked = 0;
+  apps.forEach((a, i) => {
+    const saved = a.stage1Draft || a.stage1 || {}, live = s1Ana[a.id];
+    const st = s1DocsNow[a.id] || saved.docs || {};
+    const hasDocs = Object.keys(st).length > 0;
+    const refs = (live && live.docs) || saved.docRefs || {};
+    const analyzed = !!(live || saved.docAna || Object.keys(saved.docRefs || {}).length);
+    const corp = live ? live.corp : (saved.docCorp != null ? saved.docCorp : true);
+    if(hasDocs) checked++;
+    spans.push(S1_DOCS.length);
+    S1_DOCS.forEach((d, k) => {
+      const na = s1NotForPerson(d.key, corp);
+      const p = (refs[d.key] && refs[d.key].pages) || [];
+      rows.push([k ? '' : i + 1, k ? '' : (ex === '승급' ? `${a.track} → ${a.targetTrack || saved.target || '?'}` : a.track), k ? '' : a.company, k ? '' : a.ceo,
+        d.need, d.name, na ? '개인사업자-해당없음' : d.note,
+        !hasDocs ? '' : na ? '해당없음' : (st[d.key] ? '제출' : (d.need === '필수' ? '미제출' : '-')),
+        p.length ? p.join(', ') : (na ? '개인사업자-해당없음' : (analyzed ? '찾지 못함' : ''))]);
+    });
+  });
+  return { head, rows, spans, checked, total: apps.length };
+}
+function downloadS1DocCheckXlsx(){
+  const ex = currentExamType;
+  if(ex === '신규') return;
+  const t = s1DocCheckRows(ex);
+  const msg = $id('stage1Msg');
+  if(!t.total){ if(msg) msg.textContent = '등록된 신청 기업이 없습니다.'; return; }
+  const merges = [`A1:${colIndexToLetters(t.head.length - 1)}1`];
+  let r0 = 3;   // 1행 제목, 2행 머리글, 3행부터 기업마다 서류 줄
+  t.spans.forEach(n => { ['A', 'B', 'C', 'D'].forEach(c => merges.push(`${c}${r0}:${c}${r0 + n - 1}`)); r0 += n; });
+  const title = `${ex} 1차 서류심사 — 제출서류 체크표 (${todayStr()} · 서류 확인 ${t.checked}/${t.total}개사 · 담당자 확인용)`;
+  downloadBlob(buildXlsxBlob(`${ex}_제출서류체크표`, [[title], t.head].concat(t.rows), merges, { titleRows: 1, headerRows: 1 }), `${ex}_제출서류_체크표_${todayStr()}.xlsx`);
+  if(msg) msg.textContent = `📋 제출서류 체크표를 내려받았습니다 — ${t.total}개사 중 서류 확인한 기업 ${t.checked}개사.` + (t.checked < t.total ? ' (확인 안 한 기업은 제출 여부 빈칸)' : '');
 }
 function downloadS1AnaXlsx(){
   const ex = currentExamType;
