@@ -2998,6 +2998,7 @@ function renderStage1List(){
   });
   box.innerHTML = `<div class="toolbar" style="margin-top:6px;"><h3 style="margin:0;">신청 기업 ${apps.length}개사 · 입력 완료 ${done}개사</h3>
       <button type="button" class="secondary small" onclick="printStage1Sheets(null)">🖨 1차 평가표 일괄 출력</button>
+      <button type="button" class="secondary small" onclick="printS1AnaSheets(null)">🖨 증빙서류 분석표 일괄 출력</button>
       <button type="button" class="secondary small" onclick="downloadS1DocCheckXlsx()">📋 제출서류 체크표 일괄 다운로드(엑셀)</button>
       <button type="button" class="secondary small" onclick="downloadS1AnaXlsx()">📊 증빙서류 자동 분석 결과표 일괄 다운로드(엑셀)</button></div>
     <div style="overflow-x:auto;"><table><thead><tr><th>연번</th><th>${ex === '승급' ? '현재 → 신청' : '트랙'}</th><th>기업명</th><th>대표자</th>
@@ -3529,7 +3530,7 @@ function s1RenderAna(a){
     <div style="overflow-x:auto;"><table class="score-table s1-docs" style="margin-top:6px;"><thead><tr><th style="width:8%;">구분</th><th>제출서류</th><th style="width:16%;">비고</th><th style="width:9%;">제출 여부</th><th style="width:28%;">근거(파일·쪽)</th></tr></thead>
       <tbody>${need.map(row).join('')}${opt.map(row).join('')}</tbody></table></div>
     <p id="s1DocMiss" class="${miss.length ? 'pdf-warn' : 'muted'}" style="margin:4px 0;">${miss.length ? '⚠ 필수 서류 미확인: ' + escapeHtml(miss.join(', ')) : (Object.keys(st).length ? '✅ 필수 서류 모두 확인' : '')}</p>
-    ${why}${r ? `<div class="srv-row" style="margin-top:6px;"><button type="button" class="secondary small" onclick="s1ApplyAna('${a.id}')">↺ 분석 결과를 평가표에 다시 채우기</button></div>` : ''}`;
+    ${why}${r ? `<div class="srv-row" style="margin-top:6px;"><button type="button" class="secondary small" onclick="s1ApplyAna('${a.id}')">↺ 분석 결과를 평가표에 다시 채우기</button> <button type="button" class="secondary small" onclick="printS1AnaSheets(['${a.id}'])">🖨 이 기업 분석표 출력</button></div>` : ''}`;
   box.querySelectorAll('input[data-doc]').forEach(cb => cb.addEventListener('change', () => { st[cb.dataset.doc] = cb.checked; s1RenderAna(a); }));
   const dz = $id('s1DropZone');
   $id('s1FileInput').addEventListener('change', e => { s1HandleFiles(a.id, e.target.files); e.target.value = ''; });
@@ -3989,6 +3990,73 @@ function rpOpenPrintWindow(title, bodyHtml, landscape){
   ${bodyHtml}
   </body></html>`);
   win.document.close();
+}
+// 증빙서류 자동 분석표: 화면의 분석 상자 모양 그대로(기업마다 한 장)
+const S1_ANA_PRINT_CSS = `
+    .ana h2{font-size:15px;text-align:left;margin:0 0 4px;}
+    .ana .sub{font-size:11.5px;color:#444;margin:2px 0 0;}
+    .ana table.main th, .ana table.main td{padding:3px 6px;font-size:11.5px;line-height:1.35;}
+    .ana table.main thead th{background:#eef0fb;}
+    .ana tr.on td{background:#eef7ee;}
+    .ana td.need{font-weight:bold;}
+    .ana td.ref{font-size:10.5px;color:#333;word-break:break-all;}
+    .ana .miss{margin:5px 0 0;font-size:12px;font-weight:bold;}
+    .ana .miss.warn{color:#b3261e;}
+    .ana .miss.ok{color:#1d7a3a;}
+    .ana .tag{display:inline-block;padding:0 6px;border-radius:4px;background:#f2f2f2;}
+    .ana .pick{color:#b3261e;font-weight:bold;}
+    .ana h3{font-size:12.5px;margin:10px 0 0;}`;
+function s1AnaPrintData(a){
+  const saved = a.stage1Draft || a.stage1 || {}, live = s1Ana[a.id];
+  const st = s1DocsNow[a.id] || saved.docs || {};
+  return { saved, st, hasDocs: Object.keys(st).length > 0, r: live ? s1AnaSummary(live) : saved.docAna,
+    refs: (live && live.docs) || saved.docRefs || {}, corp: live ? live.corp : (saved.docCorp != null ? saved.docCorp : true),
+    bk: live ? live.bizKind : saved.docBizKind };
+}
+function buildS1AnaPrintHTML(a){
+  const ex = applicantExamType(a), D = s1AnaPrintData(a), r = D.r, st = D.st;
+  const row = d => {
+    const na = s1NotForPerson(d.key, D.corp), p = (D.refs[d.key] && D.refs[d.key].pages) || [];
+    return `<tr class="${st[d.key] && !na ? 'on' : ''}"><td class="${d.need === '필수' ? 'need' : ''}">${d.need === '필수' ? '필수' : '해당시'}</td><td class="left">${escapeHtml(d.name)}</td>
+      <td>${na ? '<b>개인사업자-해당없음</b>' : escapeHtml(d.note)}</td><td>${na ? '해당없음' : (st[d.key] ? '☑ 제출' : '☐ 제출')}</td>
+      <td class="left ref">${p.length ? escapeHtml(p.join(', ')) : (na ? '개인사업자-해당없음' : (r || D.saved.docRefs ? '찾지 못함' : ''))}</td></tr>`;
+  };
+  const miss = S1_DOCS.filter(d => d.need === '필수' && !s1NotForPerson(d.key, D.corp) && !st[d.key]).map(d => d.name);
+  const info = r ? `${escapeHtml((r.files || []).join(', '))} · ${r.pageCount}쪽${r.formSkipped ? ` (신청서 ${r.formSkipped}쪽은 분석 제외 — 사업계획서부터 분석)` : ''}${D.bk ? ` · 사업자 구분: ${D.bk.kind}사업자(${escapeHtml(D.bk.src)})` : ''}${r.ocrPages ? ` (스캔 글자 인식 ${r.ocrPages}쪽 — 원본과 대조 필요)` : ''}${r.unknown && r.unknown.length ? ` · 종류를 못 정한 쪽: ${escapeHtml(r.unknown.join(', '))}` : ''}${r.at ? ` · 분석 ${escapeHtml(String(r.at).replace('T', ' ').slice(0, 16))}` : ''}`
+    : '자동 분석 기록 없음 — 담당자가 서류를 직접 체크함';
+  let why = '';
+  if(r && ex === '연장'){
+    const def = RENEW_STAGE1[a.track];
+    if(def) why = `<h3>평가표 자동 기입 근거</h3><table class="main"><thead><tr><th style="width:20%;">평가항목</th><th>근거(서류에서 읽은 값)</th><th style="width:12%;">자동 배점</th></tr></thead><tbody>${def.items.map(it =>
+      `<tr><td class="left">${it.label}</td><td class="left">${escapeHtml(r.why[it.key] || '-')}</td><td>${r.sugg[it.key] != null ? `<b>${r.sugg[it.key]}</b>` : '<span class="pick">직접 선택</span>'}</td></tr>`).join('')}</tbody></table>`;
+  } else if(r){
+    const t = D.saved.target || a.targetTrack || '';
+    why = `<h3>평가표 자동 기입 근거${t ? ` (신청 트랙: ${escapeHtml(t)})` : ''}</h3><table class="main"><thead><tr><th style="width:20%;">구분</th><th>근거(서류에서 읽은 값)</th></tr></thead><tbody>
+      <tr><td>업력</td><td class="left">${r.found ? `개업(설립)일 ${r.found} → 창업 ${Number(r.years).toFixed(1)}년${t ? ` (${escapeHtml(PROMO_AGE[t] || '')})` : ''}` : '사업자등록증·법인등기에서 개업일을 찾지 못함'}</td></tr>
+      <tr><td>매출액</td><td class="left">${r.sales != null ? fmtWon(r.sales) + '원 · ' : ''}${escapeHtml(r.why.sales || '')}</td></tr>
+      <tr><td>투자금액</td><td class="left">${r.invest ? fmtWon(r.invest) + '원 · ' : ''}${escapeHtml(r.why.invest || '')}</td></tr>
+      <tr><td>고용인원</td><td class="left">${r.employ ? r.employ + '명 · ' : ''}${escapeHtml(r.why.employ || '')}</td></tr></tbody></table>`;
+  }
+  const need = S1_DOCS.filter(d => d.need === '필수'), opt = S1_DOCS.filter(d => d.need !== '필수');
+  return `<div class="sheet ana">
+    <h2>📎 증빙서류 PDF 자동 분석 — ${escapeHtml(a.company)}</h2>
+    <p class="sub"><span class="tag">${escapeHtml(ex)} · ${escapeHtml(a.track)}${ex === '승급' ? ' → ' + escapeHtml(D.saved.target || a.targetTrack || '?') : ''}</span> 대표자 ${escapeHtml(a.ceo || '')} · 담당자 확인용 초안</p>
+    <p class="sub">${info}</p>
+    <table class="main"><thead><tr><th style="width:8%;">구분</th><th>제출서류</th><th style="width:14%;">비고</th><th style="width:10%;">제출 여부</th><th style="width:34%;">근거(파일·쪽)</th></tr></thead>
+      <tbody>${need.map(row).join('')}${opt.map(row).join('')}</tbody></table>
+    <p class="miss ${miss.length ? 'warn' : 'ok'}">${miss.length ? '⚠ 필수 서류 미확인: ' + escapeHtml(miss.join(', ')) : '✅ 필수 서류 모두 확인'}</p>
+    ${why}
+  </div>`;
+}
+function printS1AnaSheets(ids){
+  const ex = currentExamType;
+  const all = sortByTrackOrder(ids ? ids.map(id => DB.applicants.find(a => a.id === id)).filter(Boolean)
+                                   : DB.applicants.filter(a => !a._srv && applicantExamType(a) === ex));
+  const list = all.filter(a => { const D = s1AnaPrintData(a); return D.r || D.hasDocs; });
+  if(!list.length){ alert('출력할 증빙서류 분석 결과가 없습니다. 1차 서류평가 화면에서 PDF를 분석한 뒤 "임시 저장" 또는 "결과 전송"을 누르세요.'); return; }
+  rpOpenPrintWindow(`${EXAM_LABEL[ex] || ex} 증빙서류 분석표`, `<style>${S1_ANA_PRINT_CSS}</style>` + list.map(buildS1AnaPrintHTML).join(''));
+  const msg = $id('stage1Msg');
+  if(msg) msg.textContent = `🖨 증빙서류 분석표 ${list.length}개사를 출력 창에 열었습니다.` + (list.length < all.length ? ` (분석·서류 확인 안 한 ${all.length - list.length}개사는 제외)` : '');
 }
 function printStage1Sheets(ids){
   const ex = currentExamType;
