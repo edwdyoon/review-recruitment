@@ -411,7 +411,7 @@
     <div class="info-item">
       <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><path d="M2 9 l6 6 L20 3" stroke="#5b4fe0" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h3>심사방법은?</h3>
-      <p>1차 서면평가와 2차 발표평가로 진행됩니다.<br>위원 5인 이상은 최고·최저점을 뺀 평균, 3인은 전체 평균으로 집계합니다.</p>
+      <p>1차 서면평가와 2차 발표평가로 진행됩니다.<br>평가위원이 5명이면 최고·최저점을 뺀 3명 점수의 평균, 3명이면 3명 점수 총합계의 평균으로 집계합니다.</p>
     </div>
     <div class="info-item">
       <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><path d="M2 9 l6 6 L20 3" stroke="#5b4fe0" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -482,13 +482,20 @@
 
     <h3>1. 평가위원 등록 · 접속코드 발급</h3>
     <div class="srv-row">
+      <span class="muted" id="panelSizeNote" style="flex-basis:100%;"></span>
+    </div>
+    <p class="hint" style="margin:4px 0;">위원마다 <b>참여일자</b>를 넣으세요. 같은 날짜에 등록된 위원 수(3명 또는 5명)로 그날 평가한 기업의 평점 방식이 자동으로 정해집니다 — 3명: 총합계 ÷ 3, 5명: 최고·최저 뺀 3명 합계 ÷ 3.
+      참여일자가 없는 위원은 기본 위원 수
+      <select class="panel-size" onchange="setPanelSize(this.value)" style="width:auto;padding:2px 4px;"><option value="3">3명</option><option value="5">5명</option></select> 방식으로 계산합니다.</p>
+    <div class="srv-row">
+      <input type="date" id="srvNewEvalDate" title="참여일자" style="max-width:160px;">
       <input type="text" id="srvNewEvalName" placeholder="위원명 (예: 김OO)" style="max-width:220px;">
       <button type="button" class="secondary" onclick="srvAddEvaluator()">위원 추가</button>
       <button type="button" class="secondary" onclick="srvLoadEvaluators()">서버에서 다시 불러오기</button>
     </div>
     <div style="overflow-x:auto;">
-      <table><thead><tr><th>번호</th><th>위원명</th><th>접속코드</th><th>관리</th></tr></thead>
-      <tbody id="srvEvalTbody"><tr><td colspan="4" class="empty">불러오는 중…</td></tr></tbody></table>
+      <table><thead><tr><th>번호</th><th>참여일자</th><th>위원명</th><th>접속코드</th><th>관리</th></tr></thead>
+      <tbody id="srvEvalTbody"><tr><td colspan="5" class="empty">불러오는 중…</td></tr></tbody></table>
     </div>
     <div class="srv-row" style="margin-top:10px;">
       <button type="button" onclick="srvSaveEvaluators()">위원 목록 서버에 저장</button>
@@ -799,6 +806,10 @@
             <option value="asc">저득점순</option>
           </select>
         </div>
+        <div>
+          <label class="muted" title="참여일자가 없는 위원에게만 쓰는 기본값">기본 위원 수</label>
+          <select class="panel-size" onchange="setPanelSize(this.value)" style="width:auto;"><option value="3">3명</option><option value="5">5명</option></select>
+        </div>
         <div id="aggQuotaWrap">
           <label class="muted" id="aggQuotaLabel">선발인원</label>
           <input type="number" id="agg_quota" min="0" placeholder="예: 5" style="width:90px;">
@@ -811,7 +822,7 @@
       </div>
       <p class="hint" id="aggHintRP" style="display:none;"></p>
       <p class="hint" id="aggHintNew">
-        최종 평점 산식: <b>위원 5인 이상</b> → 최고점·최저점 각 1개 제외 후 나머지 산술평균 · <b>위원 3인</b> → 3인 전체 산술평균.
+        최종 평점 산식(위원 수 설정에 따름): <span id="aggPanelRule"></span>. 위원 수는 위쪽 "위원 수" 또는 "서버 관리 → 1. 평가위원 등록"에서 정합니다.
         1차 커트라인은 항목합계(A, 가점 제외) 기준 만점의 60%(틔움/키움 60점, 이룸 120점), 2차는 100점 만점의 60점입니다.
         1차 최종점수는 "평점(A) + 가·감점(B)"로 표시하되, 커트라인 판정은 A 기준입니다. 표는 항상 <b>최종점수 기준으로 정렬</b>됩니다.
         <b>선발인원</b>을 입력하면 커트라인을 통과한 신청자 중 최종점수 상위 N명만 "합격"으로 표시되고, 나머지는 "불합격"으로 표시됩니다(비워두면 커트라인 통과자 전원 합격).
@@ -2279,27 +2290,130 @@ function currentFilteredApplicantIds(){
 
 function round2dp(v){ return Math.round((v + Number.EPSILON) * 100) / 100; }
 
-function trimmedAverage(scores){
+/* 평가위원 수(3명 또는 5명) — 서버 관리 "1. 평가위원 등록"에서 정함(신규·연장·승급 공통, 이 브라우저에 보관·자동 백업 포함)
+   - 3명: 위원 3명 점수 총합계 ÷ 3 = 평점
+   - 5명: 최고점·최저점 1개씩 뺀 3명 점수 합계 ÷ 3 = 평점 */
+const PANEL_KEY = 'gbsa_panel_size_v1';
+function panelSize(){ let v = null; try{ v = Number(localStorage.getItem(PANEL_KEY)); }catch(e){} return v === 3 ? 3 : 5; }
+function setPanelSize(v){
+  try{ localStorage.setItem(PANEL_KEY, String(Number(v) === 3 ? 3 : 5)); }catch(e){}
+  panelSyncUI();
+  try{ renderAgg(); }catch(e){}
+}
+/* 참여일자: 위원마다 평가에 참여하는 날짜. 같은 날짜에 등록된 위원 수 = 그날 평가한 기업의 위원 수(3명/5명).
+   서버 위원 목록에 같이 저장하고, 이 브라우저에도 위원명→날짜를 보관(서버가 날짜를 아직 저장하지 못하는 경우 대비). */
+const PANEL_DATES_KEY = 'gbsa_panel_dates_v1';
+function panelSavedDates(){ try{ return JSON.parse(localStorage.getItem(PANEL_DATES_KEY) || '{}') || {}; }catch(e){ return {}; } }
+function panelRememberDates(list){
+  const m = {};
+  (list || []).forEach(v => { if(v && v.name && v.date) m[v.name] = v.date; });
+  try{ localStorage.setItem(PANEL_DATES_KEY, JSON.stringify(m)); }catch(e){}
+}
+function evaluatorDates(){   // { 위원명: 'YYYY-MM-DD' }
+  let list = null;
+  try{ list = srvEvaluatorsDraft; }catch(e){}
+  if(list && list.length){ const m = {}; list.forEach(v => { if(v.date) m[v.name] = v.date; }); return m; }
+  return panelSavedDates();
+}
+function panelDateCounts(map){
+  const c = {};
+  Object.values(map || evaluatorDates()).forEach(d => { c[d] = (c[d] || 0) + 1; });
+  return c;
+}
+// 이 기업을 평가한 위원들의 참여일자 → 그 날짜에 등록된 위원 수. 날짜가 없으면 기본 위원 수 설정.
+function panelFor(evals){
+  const map = evaluatorDates();
+  const ds = (evals || []).map(e => map[e.evaluator]).filter(Boolean);
+  if(!ds.length) return { P: panelSize(), date: null, mixed: false };
+  const cnt = {}; ds.forEach(d => { cnt[d] = (cnt[d] || 0) + 1; });
+  const date = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b))[0];
+  return { P: panelDateCounts(map)[date], date, mixed: Object.keys(cnt).length > 1 || ds.length < evals.length };
+}
+function panelAverage(scores, pf){
+  const t = trimmedAverage(scores, pf.P);
+  if(t){
+    t.date = pf.date;
+    if(pf.mixed){ t.warn = true; t.method += ' · 참여일자가 다른(또는 미입력) 위원 섞임 — 확인 필요'; }
+  }
+  return t;
+}
+function fmtMD(d){ const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${+m[1]}/${+m[2]}` : ''; }
+function panelCountCell(n, t, pf){
+  const P = t ? t.P : pf.P;
+  return `${n}/${P}명` + (pf.date ? ` (${fmtMD(pf.date)})` : '');
+}
+function panelSyncUI(){
+  const P = panelSize();
+  document.querySelectorAll('select.panel-size').forEach(s => { s.value = String(P); });
+  const note = document.getElementById('panelSizeNote');
+  if(note){
+    let list = null;
+    try{ list = srvEvaluatorsDraft; }catch(e){}   // 서버 모듈 준비 전에는 건너뜀
+    if(list && list.length){
+      const c = {}; let none = 0;
+      list.forEach(v => { if(v.date) c[v.date] = (c[v.date] || 0) + 1; else none++; });
+      const parts = Object.keys(c).sort().map(d => {
+        const k = c[d], okN = k === 3 || k === 5;
+        return okN ? `${fmtMD(d)} ${k}명(${k === 3 ? '총합계 ÷ 3' : '최고·최저 제외'})` : `<span class="final-warn">⚠ ${fmtMD(d)} ${k}명 — 3명 또는 5명이어야 합니다</span>`;
+      });
+      if(none) parts.push(none === list.length ? `참여일자 미입력 → 기본 ${P}명 방식` : `<span class="final-warn">⚠ 참여일자 미입력 ${none}명</span>`);
+      note.innerHTML = '참여일자별 위원: ' + parts.join(' · ');
+    } else note.innerHTML = '';
+  }
+  const h = document.getElementById('aggPanelRule');
+  if(h) h.innerHTML = panelRuleText();
+}
+function panelRuleText(){
+  return '참여일자별 등록 위원 수에 따라 <b>3명</b> → 3명 점수 총합계 ÷ 3, <b>5명</b> → 최고점·최저점 1개씩 뺀 3명 점수 합계 ÷ 3';
+}
+function trimmedAverage(scores, panel){
   const n = scores.length;
   if(n===0) return null;
-  if(n>=5){
+  const P = panel || panelSize();
+  const sum = scores.reduce((a,b)=>a+b,0);
+  const base = { n, P, sum, max: Math.max(...scores), min: Math.min(...scores) };
+  if(P !== 3 && P !== 5) return Object.assign(base, { value: sum/n, warn: true, incomplete: n < P,
+    method: `그날 등록 위원 ${P}명(3명·5명 아님): 단순 평균 — 확인 필요` });
+  if(P === 5 && n >= 5){
     const sorted = [...scores].sort((a,b)=>a-b);
     const trimmed = sorted.slice(1, sorted.length-1);
-    return { value: trimmed.reduce((a,b)=>a+b,0)/trimmed.length, method: '5인 이상: 최고·최저 제외 평균', n };
-  } else if(n===3){
-    return { value: scores.reduce((a,b)=>a+b,0)/3, method: '3인: 전체 평균', n };
-  } else {
-    return { value: scores.reduce((a,b)=>a+b,0)/n, method: `${n}인(표준 외 구성): 단순 평균 — 확인 필요`, n, warn:true };
+    const trimSum = trimmed.reduce((a,b)=>a+b,0);
+    return Object.assign(base, { value: trimSum/trimmed.length, trimSum, trimmed: true,
+      method: n === 5 ? '5인: 최고·최저 제외 합계 ÷ 3' : `${n}인(설정 5명과 다름): 최고·최저 제외 평균 — 확인 필요`, warn: n !== 5 });
   }
+  if(P === 3 && n === 3) return Object.assign(base, { value: sum/3, method: '3인: 총합계 ÷ 3' });
+  return Object.assign(base, { value: sum/n, incomplete: n < P, warn: true,
+    method: n < P ? `위원 ${n}/${P}명 — 평가 미완료(현재 단순 평균)` : `${n}인(설정 ${P}명과 다름): 단순 평균 — 확인 필요` });
+}
+// 집계표 위원별 열: 표에 나오는 기업들의 평가위원 이름(가나다순)
+function panelNames(evalLists){
+  const set = new Set();
+  evalLists.forEach(list => list.forEach(e => set.add(e.evaluator)));
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'ko'));
+}
+// 위원별 점수 + 합계 (+ 5명: 최고·최저·제외 합계) 칸 값
+function panelCells(evals, scores, names, t, five){
+  const by = {};
+  evals.forEach((e, i) => { by[e.evaluator] = scores[i]; });
+  const out = names.map(n => by[n] != null ? by[n] : '-');
+  out.push(t ? t.sum : '-');
+  if(five){ const on = t && t.P === 5; out.push(on ? t.max : '-', on ? t.min : '-', on && t.trimmed ? t.trimSum : '-'); }
+  return out;
+}
+// 최고·최저 열은 표에 5명 방식 기업이 하나라도 있으면 넣는다
+function panelHasFive(pfs){ return pfs.some(pf => pf && pf.P === 5); }
+function panelHead(names, five){
+  return names.concat(['합계'], five ? ['최고', '최저', '최고·최저 제외 합계'] : []);
 }
 
 /* 각 위원의 점수(A)에 가·감점(B)을 먼저 적용해 위원별 "최종점수"를 만든 뒤,
    그 최종점수들을 트림 평균해서 평점을 낸다(위원 평균에 나중에 B를 더하는 방식이 아님). */
-function computeAggregation(scores, bVal){
-  const resultA = trimmedAverage(scores);
+function computeAggregation(scores, bVal, pf){
+  pf = pf || { P: panelSize(), date: null };
+  const resultA = panelAverage(scores, pf);
   if(!resultA) return null;
   const perEvaluatorFinals = scores.map(s => s + bVal);
-  const resultFinal = trimmedAverage(perEvaluatorFinals);
+  const resultFinal = panelAverage(perEvaluatorFinals, pf);
   return { resultA, resultFinal, perEvaluatorFinals };
 }
 
@@ -2312,10 +2426,11 @@ function buildAggRows(round, trackFilter){
     const evals = DB.evaluations.filter(e=>e.applicantId===a.id && String(e.round)===String(round));
     const scores = evals.map(e=>groupTotalA(e, rubric));
     const bVal = (round==='1') ? (sumBonus(a) - sumPenalty(a)) : 0;
-    const agg = computeAggregation(scores, bVal);
+    const pf = panelFor(evals);
+    const agg = computeAggregation(scores, bVal, pf);
     const cutoff = rubric.totalA * 0.6;
     rows.push({
-      a, rubric, evals, scores, bVal, agg, cutoff,
+      a, rubric, evals, scores, bVal, agg, cutoff, pf,
       passCutoff: agg ? agg.resultA.value >= cutoff : false,
       finalScoreNum: agg ? agg.resultFinal.value : -Infinity,
     });
@@ -2326,6 +2441,7 @@ function buildAggRows(round, trackFilter){
 function renderAgg(){
   const area = document.getElementById('aggArea');
   if(!aggViewUnlocked){ area.innerHTML = '<p class="empty">🔒 관리자 PIN 확인 후 열람 가능합니다. "④ 집계 결과" 탭을 다시 눌러주세요.</p>'; return; }
+  try{ panelSyncUI(); }catch(e){}
   if(currentExamType !== '신규'){ renderAggRP(area); return; }
   const round = document.getElementById('agg_round').value;
   const trackFilter = document.getElementById('agg_track').value;
@@ -2348,8 +2464,9 @@ function renderAgg(){
     else { r.status = 'pass'; }
   });
 
+  const names = panelNames(rows.map(r => r.evals)), five = panelHasFive(rows.map(r => r.pf));
   let html = `<div style="overflow-x:auto;"><table><thead><tr>
-    <th>순위</th><th>트랙</th><th>기업명</th><th>대표자</th><th>참여위원수</th><th>위원별 점수(A)</th>
+    <th>순위</th><th>트랙</th><th>기업명</th><th>대표자</th><th>위원수</th>${panelHead(names, five).map(h => `<th>${escapeHtml(h)}</th>`).join('')}
     <th>산출방식</th><th>평점(A)</th><th>가·감점(B)</th><th>최종점수</th><th>합격여부</th><th>위원 평가표</th>
   </tr></thead><tbody>`;
 
@@ -2372,8 +2489,8 @@ function renderAgg(){
       <td><span class="badge b-${a.track}">${a.track}</span></td>
       <td class="left">${escapeHtml(a.company)}</td>
       <td>${escapeHtml(a.ceo)}</td>
-      <td>${evals.length}</td>
-      <td>${scores.length? scores.join(', ') : '-'}</td>
+      <td style="white-space:nowrap;">${panelCountCell(evals.length, agg && agg.resultA, r.pf)}</td>
+      ${panelCells(evals, scores, names, agg && agg.resultA, five).map((v, k) => `<td${k === names.length ? ' style="font-weight:600;"' : ''}>${v}</td>`).join('')}
       <td style="font-size:11px;">${method}</td>
       <td><b>${scoreA}</b> / ${rubric.totalA}</td>
       <td>${bValDisplay}</td>
@@ -2397,16 +2514,14 @@ function buildEvalSheetHTML(applicant, evaluation, round){
   rubric.groups.forEach(g=>{
     if(g.single){
       const score = (evaluation.scores && evaluation.scores[g.key]!=null) ? evaluation.scores[g.key] : '';
-      const note = (evaluation.notes && evaluation.notes[g.key]) || '';
-      rows += `<tr><td class="grp">${g.name}<br>(${g.max}점)</td><td class="left"><ul>${g.desc.map(d=>`<li>${d}</li>`).join('')}</ul></td><td>${g.max}</td><td>${score}</td><td class="left">${escapeHtml(note).replace(/\n/g,'<br>')}</td></tr>`;
+      rows += `<tr><td class="grp">${g.name}<br>(${g.max}점)</td><td class="left"><ul>${g.desc.map(d=>`<li>${d}</li>`).join('')}</ul></td><td>${g.max}</td><td>${score}</td></tr>`;
     } else {
       g.items.forEach((it, i)=>{
         const score = (evaluation.scores && evaluation.scores[it.key]!=null) ? evaluation.scores[it.key] : '';
-        const note = (evaluation.notes && evaluation.notes[it.key]) || '';
-        rows += `<tr>${i===0?`<td class="grp" rowspan="${g.items.length+1}">${g.name}<br>(${g.max}점)</td>`:''}<td class="left">${it.label}</td><td>${it.max}</td><td>${score}</td><td class="left">${escapeHtml(note).replace(/\n/g,'<br>')}</td></tr>`;
+        rows += `<tr>${i===0?`<td class="grp" rowspan="${g.items.length+1}">${g.name}<br>(${g.max}점)</td>`:''}<td class="left">${it.label}</td><td>${it.max}</td><td>${score}</td></tr>`;
       });
       const subtotal = g.items.reduce((s,it)=> s + (Number(evaluation.scores && evaluation.scores[it.key])||0), 0);
-      rows += `<tr><td class="left"><b>소계</b></td><td>${g.max}</td><td colspan="2">${subtotal} / ${g.max}</td></tr>`;
+      rows += `<tr><td class="left"><b>소계</b></td><td>${g.max}</td><td>${subtotal} / ${g.max}</td></tr>`;
     }
   });
   const totalA = groupTotalA(evaluation, rubric);
@@ -2418,7 +2533,7 @@ function buildEvalSheetHTML(applicant, evaluation, round){
     const penaltySum = sumPenalty(applicant);
     const bVal = bonusSum - penaltySum;
     finalScore = totalA + bVal;
-    footExtraRows = `<tr><td colspan="2" class="left"><b>가점/감점(B)</b></td><td>-</td><td colspan="2"><b>${bVal}</b></td></tr>`;
+    footExtraRows = `<tr><td colspan="2" class="left"><b>가점/감점(B)</b></td><td>-</td><td><b>${bVal}</b></td></tr>`;
     const bonusItemsHtml = getBonusListForExam(applicantExamType(applicant), applicant.track).map(b=>
       `<li>${(applicant.bonus && applicant.bonus[b.key]) ? '☑' : '☐'} ${b.label} (${b.max}점)</li>`
     ).join('');
@@ -2430,21 +2545,21 @@ function buildEvalSheetHTML(applicant, evaluation, round){
       </tbody>
     </table>`;
   }
-  footExtraRows += `<tr><td colspan="2" class="left"><b>최종점수</b></td><td>-</td><td colspan="2"><b>${finalScore}</b></td></tr>`;
+  footExtraRows += `<tr><td colspan="2" class="left"><b>최종점수</b></td><td>-</td><td><b>${finalScore}</b></td></tr>`;
   return `
   <div class="sheet">
     <h2>『경기창업혁신공간 남부권(수원)』 ${applicant.track} 신규입주 심사평가표(${round}차)</h2>
     <table class="info"><tr><td class="lbl">기업명</td><td>${escapeHtml(applicant.company)}</td><td class="lbl">대표명</td><td>${escapeHtml(applicant.ceo)}</td></tr></table>
     <table class="main">
-      <thead><tr><th>평가항목</th><th>세부기준</th><th>배점</th><th>평점</th><th>평가의견</th></tr></thead>
+      <thead><tr><th>평가항목</th><th>세부기준</th><th>배점</th><th>평점</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot>
-        <tr><td colspan="2" class="left"><b>합계(A)</b></td><td>${rubric.totalA}</td><td colspan="2"><b>${totalA}</b></td></tr>
+        <tr><td colspan="2" class="left"><b>합계(A)</b></td><td>${rubric.totalA}</td><td><b>${totalA}</b></td></tr>
         ${footExtraRows}
       </tfoot>
     </table>
     ${bonusHtml}
-    <div class="opinion"><b>평가의견</b><p>${escapeHtml(evaluation.opinion||'')}</p></div>
+    <div class="opinion"><b>□ 종합의견</b><p>${escapeHtml(evaluation.opinion||'')}</p></div>
     <div class="sign">평가일 : ${escapeHtml(evaluation.date||'')} &nbsp;&nbsp;&nbsp; 평가위원 : ${escapeHtml(evaluation.evaluator||'')}</div>
   </div>`;
 }
@@ -2526,20 +2641,22 @@ function printEvalSheets(applicantIds, round){
   if(!win){ alert('팝업이 차단되었습니다. 브라우저의 팝업 차단을 해제해주세요.'); return; }
   win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>위원별 평가표 출력</title>
   <style>
-    body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:13px;color:#111;margin:0;}
-    .sheet{page-break-after:always;padding:24px;}
-    .sheet:last-child{page-break-after:auto;}
-    h2{text-align:center;font-size:16px;margin-bottom:14px;}
-    table{width:100%;border-collapse:collapse;margin-top:10px;}
-    table.info td{border:1px solid #333;padding:6px 10px;}
+    body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:12.5px;color:#111;margin:0;}
+    @page{size:A4;margin:10mm;}
+    .sheet{page-break-after:always;break-after:page;padding:6px 10px;width:190mm;box-sizing:border-box;margin:0 auto;}
+    .sheet + .sheet{page-break-before:always;break-before:page;}
+    .sheet:last-child{page-break-after:auto;break-after:auto;}
+    h2{text-align:center;font-size:15.5px;margin:4px 0 8px;}
+    table{width:100%;border-collapse:collapse;margin-top:6px;}
+    table.info td{border:1px solid #333;padding:4px 8px;}
     table.info td.lbl{background:#f0f0f0;font-weight:bold;width:12%;}
-    table.main th, table.main td{border:1px solid #333;padding:6px;text-align:center;}
+    table.main th, table.main td{border:1px solid #333;padding:3px 5px;text-align:center;line-height:1.35;}
     table.main td.left, table.main th.left{text-align:left;}
     table.main ul{margin:0;padding-left:16px;text-align:left;font-size:12px;}
     .grp{background:#f0f0f0;font-weight:bold;}
-    .opinion{margin-top:14px;border:1px solid #333;padding:10px;min-height:60px;}
-    .opinion p{margin:4px 0 0;white-space:pre-wrap;}
-    .sign{margin-top:16px;text-align:right;}
+    .opinion{margin-top:8px;border:1px solid #333;padding:6px 8px;min-height:44px;}
+    .opinion p{margin:3px 0 0;white-space:pre-wrap;}
+    .sign{margin-top:10px;text-align:right;}
     .toolbar{padding:10px 24px;background:#eef2f7;}
     .cover h1{text-align:center;font-size:19px;line-height:1.5;}
     .cover .meta{text-align:center;color:#444;margin:10px 0 24px;}
@@ -2730,7 +2847,7 @@ function buildXlsxBlob(sheetName, rows2D, merges, opts){
    비밀번호로 잠금(PBKDF2-SHA256 25만 회 → AES-GCM 256). 관리자 비밀번호·위원 접속 정보는 넣지 않음 */
 const BK_TAG = 'gbsa-review-backup';
 const bkSubtle = () => window.__bkSubtle || crypto.subtle;   // 시험에서만 바꿔 끼움(헤드리스 시험 브라우저는 암호화가 멈춤)
-function bkKeys(){ return [STORAGE_KEY, RP_META_KEY, SIG_KEY, TC_KEY, EXAM_TYPE_KEY]; }
+function bkKeys(){ return [STORAGE_KEY, RP_META_KEY, SIG_KEY, TC_KEY, EXAM_TYPE_KEY, PANEL_KEY, PANEL_DATES_KEY]; }
 const bkB64 = u8 => { let s = ''; for(let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const bkUnB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function bkKey(pw, salt){
@@ -2906,12 +3023,13 @@ function exportAggToExcel(){
   });
   const statusLabel = { pass:'합격', over:'불합격', fail:'미달' };
 
-  const header = ['순위','트랙','기업명','대표자','참여위원수','위원별점수(A)','산출방식','평점(A)','만점(A)','가·감점(B)','최종점수','합격여부'];
+  const names = panelNames(rows.map(r => r.evals)), five = panelHasFive(rows.map(r => r.pf));
+  const header = ['순위','트랙','기업명','대표자','위원수'].concat(panelHead(names, five), ['산출방식','평점(A)','만점(A)','가·감점(B)','최종점수','합격여부']);
   const rows2D = [header];
 
   rows.forEach((r, idx)=>{
     const { a, rubric, evals, scores, bVal, agg } = r;
-    const row = [agg? idx+1:'-', a.track, a.company, a.ceo, evals.length, scores.join(', ')];
+    const row = [agg? idx+1:'-', a.track, a.company, a.ceo, panelCountCell(evals.length, agg && agg.resultA, r.pf)].concat(panelCells(evals, scores, names, agg && agg.resultA, five));
     if(agg){
       row.push(agg.resultA.method, round2dp(agg.resultA.value), rubric.totalA);
       row.push(round==='1' ? bVal : '-', round2dp(agg.resultFinal.value));
@@ -3856,7 +3974,7 @@ function downloadS1AnaXlsx(){
 
 /* ---- 출력(공식 서식) ---- */
 const RP_PRINT_CSS = `
-    @page{margin:10mm;}
+    @page{size:A4;margin:10mm;}
     .sheet.rp{padding:6px 14px;}
     .rp h2{font-size:15px;line-height:1.4;margin:0 0 6px;}
     .rp table{margin-top:5px;}
@@ -3882,8 +4000,9 @@ const RP_PRINT_CSS = `
 `;
 const RP_BASE_PRINT_CSS = `
     body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:13px;color:#111;margin:0;}
-    .sheet{page-break-after:always;padding:20px 24px;}
-    .sheet:last-child{page-break-after:auto;}
+    .sheet{page-break-after:always;break-after:page;padding:20px 24px;width:190mm;box-sizing:border-box;margin:0 auto;}
+    .sheet + .sheet{page-break-before:always;break-before:page;}
+    .sheet:last-child{page-break-after:auto;break-after:auto;}
     h2{text-align:center;font-size:16px;margin-bottom:14px;}
     table{width:100%;border-collapse:collapse;margin-top:10px;}
     table.info td{border:1px solid #333;padding:6px 10px;}
@@ -4224,8 +4343,9 @@ function rpModel(){
     const rubric = getRubric(a.track, '2');
     const evals = rubric ? DB.evaluations.filter(e => e.applicantId === a.id && String(e.round) === '2').sort((x, y) => x.evaluator.localeCompare(y.evaluator, 'ko')) : [];
     const scores = evals.map(e => groupTotalA(e, rubric));
-    const t = trimmedAverage(scores);
-    const m = { a, rubric, evals, scores, t, B: t ? round2dp(t.value) : null };
+    const pf = panelFor(evals);
+    const t = panelAverage(scores, pf);
+    const m = { a, rubric, evals, scores, t, pf, B: t ? round2dp(t.value) : null };
     if(exam === '연장'){
       const s = stage1Total(a);
       m.s1 = s;
@@ -4331,18 +4451,18 @@ function rpView(view){
     summary = `적합 ${ms.filter(m => m.p && m.p.result === '적합').length} · 부적합 ${ms.filter(m => m.p && m.p.result === '부적합').length} · 미입력 ${ms.filter(m => !m.p).length}`;
   } else if(view === '2'){
     rpSortBy(ms, m => m.B, dir);
-    head = ['순위','트랙','기업명','대표자','위원수','위원별 점수','최고','최저','산출방식','2차 평점','출력'];
+    const names = panelNames(ms.map(m => m.evals)), five = panelHasFive(ms.filter(m => m.evals.length).map(m => m.pf));
+    head = ['순위','트랙','기업명','대표자','위원수'].concat(panelHead(names, five), ['산출방식','2차 평점','출력']);
     const rk = rank(ms, m => m.B);
     ms.forEach(m => {
       const has = m.scores.length > 0;
-      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCompanyCell(m.a), rpCell(m.a.ceo), rpCell(m.evals.length),
-        rpCell(m.evals.map((e, i) => `${e.evaluator} ${m.scores[i]}`).join(', ') || '-', null, 'left'),
-        rpCell(has ? Math.max(...m.scores) : '-'), rpCell(has ? Math.min(...m.scores) : '-'),
+      rows.push([rpCell(rk(m)), rpTrackCell(m.a), rpCompanyCell(m.a), rpCell(m.a.ceo), rpCell(panelCountCell(m.evals.length, m.t, m.pf)),
+        ...panelCells(m.evals, m.scores, names, m.t, five).map((v, k) => rpCell(v, k === names.length && v !== '-' ? `<b>${v}</b>` : null)),
         rpCell(m.t ? m.t.method : '-', m.t ? `<span style="font-size:11px;">${m.t.method}</span>${m.t.warn ? ' <span class="final-warn">⚠</span>' : ''}` : '-'),
         rpCell(m.B != null ? m.B.toFixed(2) : '-', m.B != null ? `<b>${m.B.toFixed(2)}</b>` : '-'),
         has ? btn('출력', `printEvalSheets(['${m.a.id}'], '2')`) : noBtn()]);
     });
-    hint = '2차 발표평가(위원회, 100점) — 위원 5인 이상은 최고점·최저점을 1개씩 빼고 평균, 3인은 전체 평균입니다(추진계획의 "심사점수" 산식).';
+    hint = `2차 발표평가(위원회, 100점) 평점 — ${panelRuleText()}(추진계획의 "심사점수" 산식). 위원 수는 "서버 관리 → 1. 평가위원 등록"의 참여일자별 인원으로 자동 판단합니다(참여일자가 없으면 기본 위원 수).`;
     summary = `위원 평가가 있는 기업 ${ms.filter(m => m.scores.length).length} / ${ms.length}개사`;
   } else if(exam === '연장'){
     rpSortBy(ms, m => m.total, dir);
@@ -6001,6 +6121,7 @@ document.addEventListener('click', e => {
 clApply();
 
 /* ================= 초기 렌더 ================= */
+try{ panelSyncUI(); }catch(e){}
 applyExamTypeUI();
 renderApplicantTable();
 renderApplicantOptions();
@@ -6313,11 +6434,14 @@ let srvEvalDirty = false;   // 위원 목록을 고쳤지만 아직 서버에 �
 async function srvLoadEvaluators(){
   if(srvEvalDirty && !confirm('저장하지 않은 위원 목록 변경사항이 있습니다. 버리고 서버에서 다시 불러올까요?')) return;
   srvEvalDirty = false;
-  if(!srvEvaluatorsDraft) document.getElementById('srvEvalTbody').innerHTML = '<tr><td colspan="4" class="empty">불러오는 중…</td></tr>';
+  if(!srvEvaluatorsDraft) document.getElementById('srvEvalTbody').innerHTML = '<tr><td colspan="5" class="empty">불러오는 중…</td></tr>';
   try{
     const r = await srvCall('adminGetEvaluators', { adminPw: srvAdminPw() });
     if(srvEvalDirty) return;   // 불러오는 동안 담당자가 목록을 고쳤으면 덮어쓰지 않는다
     srvEvaluatorsDraft = r.evaluators || [];
+    const saved = panelSavedDates();   // 서버가 참여일자를 저장하지 못한 경우(이전 버전) 이 브라우저 기록으로 채움
+    srvEvaluatorsDraft.forEach(v => { if(!v.date && saved[v.name]) v.date = saved[v.name]; });
+    panelRememberDates(srvEvaluatorsDraft);
     document.getElementById('srvEvalInfo').textContent = '';
   }catch(e){
     srvEvaluatorsDraft = srvEvaluatorsDraft || [];
@@ -6326,13 +6450,25 @@ async function srvLoadEvaluators(){
   srvRenderEvaluators();
 }
 function srvRenderEvaluators(){
+  try{ panelSyncUI(); }catch(e){}
   const tb = document.getElementById('srvEvalTbody');
   const list = srvEvaluatorsDraft || [];
-  if(!list.length){ tb.innerHTML = '<tr><td colspan="4" class="empty">등록된 위원이 없습니다. 위원명을 입력하고 "위원 추가"를 누르세요.</td></tr>'; return; }
-  tb.innerHTML = list.map((v, i) => `<tr>
-    <td>${escapeHtml(v.id)}</td><td>${escapeHtml(v.name)}</td><td><code>${escapeHtml(v.code)}</code></td>
+  if(!list.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">등록된 위원이 없습니다. 참여일자·위원명을 입력하고 "위원 추가"를 누르세요.</td></tr>'; return; }
+  // 참여일자순(미입력은 맨 뒤) → 같은 날짜끼리 모아 보기
+  const order = list.map((v, i) => i).sort((x, y) => (list[x].date || '9999').localeCompare(list[y].date || '9999') || x - y);
+  tb.innerHTML = order.map(i => { const v = list[i]; return `<tr>
+    <td>${escapeHtml(v.id)}</td>
+    <td><input type="date" class="ev-date" value="${escapeHtml(v.date || '')}" onchange="srvSetEvalDate(${i}, this.value)" style="max-width:150px;padding:2px 4px;"></td>
+    <td>${escapeHtml(v.name)}</td><td><code>${escapeHtml(v.code)}</code></td>
     <td><button type="button" class="secondary small" onclick="srvReissueCode(${i})">코드 재발급</button>
-        <button type="button" class="danger small" onclick="srvRemoveEvaluator(${i})">삭제</button></td></tr>`).join('');
+        <button type="button" class="danger small" onclick="srvRemoveEvaluator(${i})">삭제</button></td></tr>`; }).join('');
+}
+function srvSetEvalDate(i, d){
+  const v = srvEvaluatorsDraft[i];
+  if(!v) return;
+  if(d) v.date = d; else delete v.date;
+  panelRememberDates(srvEvaluatorsDraft);
+  srvRenderEvaluators(); srvMarkDirty();
 }
 function srvMarkDirty(){ srvEvalDirty = true; document.getElementById('srvEvalInfo').textContent = '⚠ 변경사항이 있습니다. "위원 목록 서버에 저장"을 눌러야 반영됩니다.'; }
 function srvAddEvaluator(){
@@ -6343,8 +6479,13 @@ function srvAddEvaluator(){
   if(list.some(v => v.name === name)){ alert('이미 등록된 위원명입니다. 동명이인이면 "김OO(A)"처럼 구분해 주세요.'); return; }
   let n = 1; while(list.some(v => v.id === 'E' + String(n).padStart(2,'0'))) n++;
   let code; do { code = srvRandomCode(); } while(list.some(v => v.code === code));
-  list.push({ id: 'E' + String(n).padStart(2,'0'), name, code });
-  inp.value = '';
+  const date = document.getElementById('srvNewEvalDate').value;
+  if(!date && !confirm('참여일자를 넣지 않았습니다. 참여일자 없이 추가할까요?\n(참여일자가 없으면 기본 위원 수 방식으로 계산합니다)')) return;
+  const v = { id: 'E' + String(n).padStart(2,'0'), name, code };
+  if(date) v.date = date;
+  list.push(v);
+  panelRememberDates(list);
+  inp.value = '';   // 같은 날짜 위원을 이어서 넣기 좋게 날짜는 그대로 둔다
   srvRenderEvaluators(); srvMarkDirty();
 }
 function srvReissueCode(i){
@@ -6358,6 +6499,7 @@ function srvRemoveEvaluator(i){
   const v = srvEvaluatorsDraft[i];
   if(!confirm(`"${v.name}" 위원을 삭제할까요?\n저장하면 이 위원은 로그인할 수 없고, 이 위원의 결과는 집계에서 빠집니다.\n(서버에 저장된 결과 파일은 지워지지 않습니다.)`)) return;
   srvEvaluatorsDraft.splice(i, 1);
+  panelRememberDates(srvEvaluatorsDraft);
   srvRenderEvaluators(); srvMarkDirty();
 }
 async function srvSaveEvaluators(){
@@ -6366,7 +6508,8 @@ async function srvSaveEvaluators(){
     const r = await srvCall('adminSetEvaluators', { adminPw: srvAdminPw(), evaluators: srvEvaluatorsDraft || [] });
     if(JSON.stringify(srvEvaluatorsDraft || []) === sent) srvEvalDirty = false;   // 저장 중에 또 고쳤으면 계속 '변경 있음'
     srvRenderEvaluators();
-    document.getElementById('srvEvalInfo').textContent = `✅ 저장되었습니다 (위원 ${r.count}명). 위원명과 접속코드를 각 위원에게 전달하세요.`;
+    const bad = Object.entries(panelDateCounts(evaluatorDates())).filter(([d, k]) => k !== 3 && k !== 5).map(([d, k]) => `${fmtMD(d)} ${k}명`);
+    document.getElementById('srvEvalInfo').textContent = `✅ 저장되었습니다 (위원 ${r.count}명). 위원명과 접속코드를 각 위원에게 전달하세요.` + (bad.length ? ` ⚠ 위원 수 확인: ${bad.join(", ")} (하루 3명 또는 5명)` : '');
   }catch(e){ alert(e.message); }
 }
 
