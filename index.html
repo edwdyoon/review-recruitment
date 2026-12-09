@@ -60,7 +60,16 @@
   .muted{color:var(--sub);font-size:12px;}
   .score-table td input{width:64px;padding:5px;text-align:center;}
   .score-table td input.score-input.invalid{border-color:var(--danger);background:#fdecea;}
-  .score-table td textarea.note-input{width:100%;min-height:32px;padding:5px;font-family:inherit;font-size:12.5px;resize:vertical;}
+  .score-table td textarea.note-input{width:100%;min-width:180px;min-height:32px;padding:5px;font-family:inherit;font-size:12.5px;resize:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-all;cursor:pointer;}
+  .score-table td textarea.note-input:not(:placeholder-shown){background:#fffdf3;}
+  /* 평가의견 크게 쓰기 창 */
+  #noteEditor{position:fixed;inset:0;background:rgba(20,24,40,.45);display:none;align-items:center;justify-content:center;z-index:9999;}
+  #noteEditor.open{display:flex;}
+  #noteEditor .ne-box{background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:min(880px,94vw);padding:16px 18px;}
+  #noteEditor .ne-title{font-weight:700;font-size:15px;margin:0 0 4px;}
+  #noteEditor .ne-sub{color:var(--sub);font-size:12px;margin:0 0 8px;}
+  #noteEditor textarea{width:100%;height:min(46vh,360px);padding:10px 12px;font-family:inherit;font-size:15px;line-height:1.6;border:1px solid var(--border);border-radius:8px;resize:vertical;}
+  #noteEditor .ne-row{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px;}
   .group-title{background:#f0f4fa;font-weight:600;}
   .total-line{font-weight:700;background:#fff7e6;}
   .final-pass{color:var(--ok);font-weight:700;}
@@ -1708,7 +1717,7 @@ function renderEvalForm(){
   const bVal = bonusSum - penaltySum;
 
   let html = `<h3>${applicant.track} ${round}차 평가표 — ${escapeHtml(applicant.company)} (${escapeHtml(applicant.ceo)})</h3>`;
-  html += `<table class="score-table"><thead><tr><th style="width:16%;">평가항목</th><th>세부기준</th><th style="width:8%;">배점</th><th style="width:10%;">평점</th><th style="width:22%;">평가의견</th></tr></thead><tbody>`;
+  html += `<table class="score-table"><thead><tr><th style="width:16%;">평가항목</th><th>세부기준</th><th style="width:8%;">배점</th><th style="width:10%;">평점</th><th style="width:28%;">평가의견</th></tr></thead><tbody>`;
 
   rubric.groups.forEach(g=>{
     if(g.single){
@@ -1827,6 +1836,68 @@ function evAutoLoadMine(applicantId, round){
   const area = document.getElementById('evalFormArea');
   if(area) area.insertAdjacentHTML('afterbegin', `<p id="evLoadedNote" style="margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#e6f4ea;color:#1d5e33;font-weight:600;">✅ "${escapeHtml(name)}" 위원이 이미 평가한 기업입니다 — 저장된 평가를 불러왔습니다(평가일 ${escapeHtml(e.date || '-')}). 고친 뒤 "평가 저장"을 누르면 수정됩니다.</p>`);
 }
+/* ---- 평가의견(항목별) 크게 쓰기: 칸을 누르면 넓은 창에서 작성, 칸은 글 길이만큼 늘어남 ---- */
+function noteAutoSize(el){ if(!el || !el.offsetParent) return; el.style.height = 'auto'; el.style.height = Math.max(32, el.scrollHeight + 2) + 'px'; }   // 가려진 탭에서는 건너뛰고 탭을 열 때 맞춤
+function noteAutoSizeAll(){ document.querySelectorAll('#evalFormArea textarea.note-input').forEach(noteAutoSize); }
+let noteEditTarget = null, noteEditBefore = '';
+function noteEditorEl(){
+  let m = document.getElementById('noteEditor');
+  if(m) return m;
+  m = document.createElement('div');
+  m.id = 'noteEditor';
+  m.innerHTML = `<div class="ne-box" role="dialog" aria-modal="true" aria-labelledby="neTitle">
+      <p class="ne-title" id="neTitle">평가의견</p><p class="ne-sub" id="neSub"></p>
+      <textarea id="neText" placeholder="평가의견을 입력하세요 (Enter로 줄바꿈)"></textarea>
+      <div class="ne-row"><span class="muted">Ctrl+Enter: 확인 · Esc: 취소 · 입력한 내용은 평가표 칸에 바로 반영됩니다</span>
+        <span><button type="button" class="secondary" id="neCancel">취소</button> <button type="button" id="neOk">확인</button></span></div></div>`;
+  document.body.appendChild(m);
+  const tx = m.querySelector('#neText');
+  tx.addEventListener('input', () => { if(noteEditTarget){ noteEditTarget.value = tx.value; noteAutoSize(noteEditTarget); } });
+  tx.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){ e.preventDefault(); noteEditorClose(false); }
+    else if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); noteEditorClose(true); }
+  });
+  m.querySelector('#neOk').addEventListener('click', () => noteEditorClose(true));
+  m.querySelector('#neCancel').addEventListener('click', () => noteEditorClose(false));
+  m.addEventListener('mousedown', e => { if(e.target === m) noteEditorClose(true); });
+  return m;
+}
+function noteEditorOpen(ta){
+  const m = noteEditorEl();
+  noteEditTarget = ta; noteEditBefore = ta.value;
+  const tr = ta.closest('tr'), tbl = ta.closest('table');
+  let label = '';
+  if(tr){ const c = tr.querySelector('td.left'); label = c ? c.textContent.replace(/\s+/g, ' ').trim() : ''; }
+  let group = '';
+  if(tr && tbl){ let r = tr; while(r && !group){ const g = r.querySelector('td.group-title'); if(g) group = g.textContent.replace(/\s+/g, ' ').replace(/\(\d+점\)/, '').trim(); r = r.previousElementSibling; } }
+  m.querySelector('#neTitle').textContent = '평가의견 — ' + (label || '항목');
+  const ap = DB.applicants.find(a => a.id === document.getElementById('ev_applicant').value);
+  m.querySelector('#neSub').textContent = [ap ? ap.company : '', group && group !== label ? group : ''].filter(Boolean).join(' · ');
+  const tx = m.querySelector('#neText');
+  tx.value = ta.value;
+  m.classList.add('open');
+  tx.focus();
+  tx.setSelectionRange(tx.value.length, tx.value.length);
+}
+function noteEditorClose(ok){
+  const m = document.getElementById('noteEditor');
+  if(!m || !noteEditTarget) return;
+  const ta = noteEditTarget;
+  if(!ok) ta.value = noteEditBefore;
+  else ta.value = m.querySelector('#neText').value;
+  noteAutoSize(ta);
+  ta.dispatchEvent(new Event('change', { bubbles: true }));
+  noteEditTarget = null;
+  m.classList.remove('open');
+}
+// 평가표 안의 항목별 평가의견 칸: 마우스로 누르면 넓은 창, 글을 쓰면 칸이 늘어남
+document.addEventListener('click', e => {
+  const ta = e.target && e.target.closest && e.target.closest('#evalFormArea textarea.note-input');
+  if(ta && !ta.disabled && !ta.readOnly) noteEditorOpen(ta);
+});
+document.addEventListener('input', e => { if(e.target && e.target.matches && e.target.matches('#evalFormArea textarea.note-input')) noteAutoSize(e.target); });
+document.addEventListener('click', e => { if(e.target && e.target.closest && e.target.closest('.tab-btn, .nav-btn, [data-page]')) setTimeout(noteAutoSizeAll, 0); });
+window.addEventListener('resize', () => noteAutoSizeAll());
 function syncFooter(){
   const d = document.getElementById('footerDate');
   const e = document.getElementById('footerEvaluator');
@@ -1941,6 +2012,7 @@ function loadEvaluationToForm(evalId){
     if(el) el.value = e.notes[k];
   });
   document.getElementById('ev_opinion').value = e.opinion || '';
+  noteAutoSizeAll();
   syncLevelRadios();
   const applicant = DB.applicants.find(a=>a.id===e.applicantId);
   const bValForApplicant = sumBonus(applicant) - sumPenalty(applicant);
@@ -2972,7 +3044,7 @@ function renderLevelEvalForm(applicant, rubric, round, area){
   let html = `<h3>${EXAM_LABEL[exam]} 2차 발표평가표 (${trackTxt}) — ${escapeHtml(applicant.company)} (${escapeHtml(applicant.ceo)})</h3>`;
   html += `<p class="hint">세부항목마다 해당하는 등급을 하나씩 누르세요. 모든 항목을 선택해야 저장됩니다.</p>`;
   html += `<div style="overflow-x:auto;"><table class="score-table level-table"><thead>
-    <tr><th rowspan="2" style="width:11%;">항목</th><th rowspan="2">세부항목</th><th colspan="5">배점기준</th><th rowspan="2" style="width:8%;">평가점수</th><th rowspan="2" style="width:18%;">평가의견</th></tr>
+    <tr><th rowspan="2" style="width:11%;">항목</th><th rowspan="2">세부항목</th><th colspan="5">배점기준</th><th rowspan="2" style="width:8%;">평가점수</th><th rowspan="2" style="width:24%;">평가의견</th></tr>
     <tr>${LEVEL_NAMES.map(n => `<th class="lv-head">${n}</th>`).join('')}</tr></thead><tbody>`;
   rubric.groups.forEach(g => {
     g.items.forEach((it, i) => {
@@ -5937,7 +6009,7 @@ function showPage(name){
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active', p.id === 'page-' + name));
   document.querySelectorAll('.page-tab').forEach(b=>b.classList.toggle('active', b.dataset.page === name));
   try{ localStorage.setItem(PAGE_KEY, name); }catch(e){}
-  if(name === 'eval') updateEvaluatorBar();
+  if(name === 'eval'){ updateEvaluatorBar(); try{ noteAutoSizeAll(); }catch(e){} }
   window.scrollTo(0, 0);
 }
 function updateEvaluatorBar(){
