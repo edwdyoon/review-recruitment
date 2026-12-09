@@ -63,13 +63,11 @@
   .score-table td textarea.note-input{width:100%;min-width:180px;min-height:32px;padding:5px;font-family:inherit;font-size:12.5px;resize:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-all;cursor:pointer;}
   .score-table td textarea.note-input:not(:placeholder-shown){background:#fffdf3;}
   /* 평가의견 크게 쓰기 창 */
-  #noteEditor{position:fixed;inset:0;background:rgba(20,24,40,.45);display:none;align-items:center;justify-content:center;z-index:9999;}
-  #noteEditor.open{display:flex;}
-  #noteEditor .ne-box{background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:min(880px,94vw);padding:16px 18px;}
-  #noteEditor .ne-title{font-weight:700;font-size:15px;margin:0 0 4px;}
-  #noteEditor .ne-sub{color:var(--sub);font-size:12px;margin:0 0 8px;}
-  #noteEditor textarea{width:100%;height:min(46vh,360px);padding:10px 12px;font-family:inherit;font-size:15px;line-height:1.6;border:1px solid var(--border);border-radius:8px;resize:vertical;}
-  #noteEditor .ne-row{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px;}
+  #noteEditor{position:fixed;display:none;z-index:9999;background:#fff;border:1.5px solid var(--accent);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:6px 8px 5px;}
+  #noteEditor.open{display:block;}
+  #noteEditor .ne-title{font-weight:700;font-size:12px;margin:0 0 4px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  #noteEditor textarea{width:100%;height:88px;padding:6px 8px;font-family:inherit;font-size:13.5px;line-height:1.5;border:1px solid var(--border);border-radius:6px;resize:vertical;}
+  #noteEditor .ne-help{font-size:11px;color:var(--sub);margin-top:3px;}
   .group-title{background:#f0f4fa;font-weight:600;}
   .total-line{font-weight:700;background:#fff7e6;}
   .final-pass{color:var(--ok);font-weight:700;}
@@ -1836,46 +1834,58 @@ function evAutoLoadMine(applicantId, round){
   const area = document.getElementById('evalFormArea');
   if(area) area.insertAdjacentHTML('afterbegin', `<p id="evLoadedNote" style="margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#e6f4ea;color:#1d5e33;font-weight:600;">✅ "${escapeHtml(name)}" 위원이 이미 평가한 기업입니다 — 저장된 평가를 불러왔습니다(평가일 ${escapeHtml(e.date || '-')}). 고친 뒤 "평가 저장"을 누르면 수정됩니다.</p>`);
 }
-/* ---- 평가의견(항목별) 크게 쓰기: 칸을 누르면 넓은 창에서 작성, 칸은 글 길이만큼 늘어남 ---- */
+/* ---- 평가의견(항목별): 칸을 누르면 칸 위치에 작은 입력 창, Enter로 입력·닫기. 칸은 글 길이만큼 늘어남 ---- */
 function noteAutoSize(el){ if(!el || !el.offsetParent) return; el.style.height = 'auto'; el.style.height = Math.max(32, el.scrollHeight + 2) + 'px'; }   // 가려진 탭에서는 건너뛰고 탭을 열 때 맞춤
 function noteAutoSizeAll(){ document.querySelectorAll('#evalFormArea textarea.note-input').forEach(noteAutoSize); }
 let noteEditTarget = null, noteEditBefore = '';
+// 작은 의견 입력 창: 평가의견 칸 위치에 붙여서 띄움(왼쪽의 점수 칸은 가리지 않음)
 function noteEditorEl(){
   let m = document.getElementById('noteEditor');
   if(m) return m;
   m = document.createElement('div');
   m.id = 'noteEditor';
-  m.innerHTML = `<div class="ne-box" role="dialog" aria-modal="true" aria-labelledby="neTitle">
-      <p class="ne-title" id="neTitle">평가의견</p><p class="ne-sub" id="neSub"></p>
-      <textarea id="neText" placeholder="평가의견을 입력하세요 (Enter로 줄바꿈)"></textarea>
-      <div class="ne-row"><span class="muted">Ctrl+Enter: 확인 · Esc: 취소 · 입력한 내용은 평가표 칸에 바로 반영됩니다</span>
-        <span><button type="button" class="secondary" id="neCancel">취소</button> <button type="button" id="neOk">확인</button></span></div></div>`;
+  m.setAttribute('role', 'dialog');
+  m.innerHTML = `<p class="ne-title" id="neTitle">평가의견</p>
+      <textarea id="neText" placeholder="평가의견 입력 후 Enter"></textarea>
+      <div class="ne-help">Enter: 입력·닫기 · Shift+Enter: 줄바꿈 · Esc: 취소</div>`;
   document.body.appendChild(m);
   const tx = m.querySelector('#neText');
   tx.addEventListener('input', () => { if(noteEditTarget){ noteEditTarget.value = tx.value; noteAutoSize(noteEditTarget); } });
   tx.addEventListener('keydown', e => {
+    if(e.isComposing || e.keyCode === 229) return;   // 한글 조합 중 Enter는 글자 확정용
     if(e.key === 'Escape'){ e.preventDefault(); noteEditorClose(false); }
-    else if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); noteEditorClose(true); }
+    else if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); noteEditorClose(true); }
   });
-  m.querySelector('#neOk').addEventListener('click', () => noteEditorClose(true));
-  m.querySelector('#neCancel').addEventListener('click', () => noteEditorClose(false));
-  m.addEventListener('mousedown', e => { if(e.target === m) noteEditorClose(true); });
+  // 창 바깥을 누르면 입력한 내용으로 닫음
+  document.addEventListener('mousedown', e => { if(noteEditTarget && m.classList.contains('open') && !m.contains(e.target)) noteEditorClose(true); }, true);
+  window.addEventListener('scroll', noteEditorPlace, true);
+  window.addEventListener('resize', noteEditorPlace);
   return m;
+}
+function noteEditorPlace(){
+  const m = document.getElementById('noteEditor');
+  if(!m || !noteEditTarget || !m.classList.contains('open')) return;
+  const cell = noteEditTarget.closest('td') || noteEditTarget;
+  const r = cell.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+  const left = Math.max(4, r.left);
+  const width = Math.max(220, Math.min(380, vw - left - 8));
+  m.style.left = Math.min(left, vw - width - 8) + 'px';
+  m.style.width = width + 'px';
+  const h = m.offsetHeight || 140;
+  m.style.top = Math.max(4, Math.min(r.top, vh - h - 8)) + 'px';
 }
 function noteEditorOpen(ta){
   const m = noteEditorEl();
+  if(noteEditTarget && noteEditTarget !== ta) noteEditorClose(true);
   noteEditTarget = ta; noteEditBefore = ta.value;
-  const tr = ta.closest('tr'), tbl = ta.closest('table');
+  const tr = ta.closest('tr');
   let label = '';
   if(tr){ const c = tr.querySelector('td.left'); label = c ? c.textContent.replace(/\s+/g, ' ').trim() : ''; }
-  let group = '';
-  if(tr && tbl){ let r = tr; while(r && !group){ const g = r.querySelector('td.group-title'); if(g) group = g.textContent.replace(/\s+/g, ' ').replace(/\(\d+점\)/, '').trim(); r = r.previousElementSibling; } }
   m.querySelector('#neTitle').textContent = '평가의견 — ' + (label || '항목');
-  const ap = DB.applicants.find(a => a.id === document.getElementById('ev_applicant').value);
-  m.querySelector('#neSub').textContent = [ap ? ap.company : '', group && group !== label ? group : ''].filter(Boolean).join(' · ');
   const tx = m.querySelector('#neText');
   tx.value = ta.value;
   m.classList.add('open');
+  noteEditorPlace();
   tx.focus();
   tx.setSelectionRange(tx.value.length, tx.value.length);
 }
@@ -1883,14 +1893,12 @@ function noteEditorClose(ok){
   const m = document.getElementById('noteEditor');
   if(!m || !noteEditTarget) return;
   const ta = noteEditTarget;
-  if(!ok) ta.value = noteEditBefore;
-  else ta.value = m.querySelector('#neText').value;
-  noteAutoSize(ta);
-  ta.dispatchEvent(new Event('change', { bubbles: true }));
+  ta.value = ok ? m.querySelector('#neText').value.replace(/\s+$/, '') : noteEditBefore;
   noteEditTarget = null;
   m.classList.remove('open');
-}
-// 평가표 안의 항목별 평가의견 칸: 마우스로 누르면 넓은 창, 글을 쓰면 칸이 늘어남
+  noteAutoSize(ta);
+  ta.dispatchEvent(new Event('change', { bubbles: true }));
+}// 평가표 안의 항목별 평가의견 칸: 마우스로 누르면 작은 입력 창, 글을 쓰면 칸이 늘어남
 document.addEventListener('click', e => {
   const ta = e.target && e.target.closest && e.target.closest('#evalFormArea textarea.note-input');
   if(ta && !ta.disabled && !ta.readOnly) noteEditorOpen(ta);
