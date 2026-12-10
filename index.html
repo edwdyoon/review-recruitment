@@ -3980,11 +3980,21 @@ const RP_PRINT_CSS = `
     .rp table{margin-top:5px;}
     .rp table.info td{padding:4px 8px;}
     .rp table.main th, .rp table.main td{padding:1px 5px;font-size:11px;line-height:1.35;}
-    .rp table.main thead th{background:#f0f0f0;}
+    /* 색상: 붙임4 연장 및 승급 평가표 서식과 같은 색. 인쇄할 때도 배경색이 나오도록 */
+    .rp, .rp *{-webkit-print-color-adjust:exact;print-color-adjust:exact;color-adjust:exact;}
+    .rp .trk{color:#0000FF;}
+    .rp table.info td.lbl{background:#EFF3FB;}
+    .rp table.main thead th{background:#DFE6F7;}
+    .rp table.main thead tr:first-child th.left{color:#0000FF;}
+    .rp .grp{background:#fff;}
+    .rp table.chk thead th, .rp.promo-s1 table.info td.lbl{background:#F2F2F2;}
+    .rp table.chk td.grp{background:#ECF2FA;}
     .rp .pick{display:inline-block;min-width:16px;padding:0 4px;border:1.6px solid #111;border-radius:50%;font-weight:bold;}
     .rp td.on{font-weight:bold;background:#f4f4f4;}
     .rp .hintline{font-size:10px;color:#444;margin-top:2px;font-weight:normal;}
-    .rp tr.subtot td{background:#f7f7f7;font-weight:bold;}
+    .rp tr.subtot td{background:#FCF5E7;font-weight:bold;}
+    .rp tr.total td{background:#F9EDF5;color:#0000FF;font-weight:bold;}
+    .rp tr.total.big td{font-size:16px;padding:4px 5px;}
     .rp .signrow{display:flex;justify-content:flex-end;gap:30px;margin-top:6px;font-size:12.5px;align-items:flex-end;}
     .rp .sig{display:inline-block;min-width:80px;border-bottom:1px solid #111;text-align:center;padding:0 6px;}
     .sigwrap{position:relative;display:inline-block;}
@@ -4196,12 +4206,12 @@ function buildRenewSheetHTML(a, ev){
   const s = stage1Total(a);
   const A = s && s.complete ? s.total : null;
   return `<div class="sheet rp">
-    <h2>『${escapeHtml(rpSpaceName())}』 입주 연장심사 평가표(${a.track})</h2>
+    <h2>『${escapeHtml(rpSpaceName())}』 입주 연장심사 평가표<span class="trk">(${a.track})</span></h2>
     ${rpInfoTable(a)}
     ${renewStage1TableHTML(a)}
     <table class="main"><thead>${level2Head()}</thead><tbody>${level2Rows(rubric, ev)}
       <tr class="subtot"><td colspan="7">2차 평가 소계 (B)</td><td>${B}</td></tr>
-      <tr class="subtot"><td colspan="7">합 계 (A+B)</td><td>${A != null ? round2dp(A + B) : '(1차 미입력)'}</td></tr></tbody></table>
+      <tr class="total big"><td colspan="7">합 계 (A+B)</td><td>${A != null ? round2dp(A + B) : '(1차 미입력)'}</td></tr></tbody></table>
     <div class="opinion"><b>□ 종합의견</b><p>${escapeHtml(ev.opinion || '')}</p></div>
     <div class="signrow"><span>평 가 일 : ${fmtDateKo(ev.date)}</span>${rpSign('평가위원', ev.evaluator)}</div>
   </div>`;
@@ -4210,17 +4220,17 @@ function buildPromoSheetHTML(a, ev){
   const rubric = getRubricForExam('승급', a.track, '2');
   if(!rubric) return '';
   return `<div class="sheet rp">
-    <h2>『${escapeHtml(rpSpaceName())}』 입주 승급심사 평가표(${a.track})</h2>
+    <h2>『${escapeHtml(rpSpaceName())}』 입주 승급심사 평가표<span class="trk">(${a.track})</span></h2>
     ${rpInfoTable(a)}
     <table class="main"><thead>${level2Head()}</thead><tbody>${level2Rows(rubric, ev)}
-      <tr class="subtot"><td colspan="7">합 계</td><td>${groupTotalA(ev, rubric)}</td></tr></tbody></table>
+      <tr class="total"><td colspan="7">합 계</td><td>${groupTotalA(ev, rubric)}</td></tr></tbody></table>
     <div class="opinion"><b>□ 종합의견</b><p>${escapeHtml(ev.opinion || '')}</p></div>
     <div class="signrow"><span>평 가 일 : ${fmtDateKo(ev.date)}</span>${rpSign('평가위원', ev.evaluator)}</div>
   </div>`;
 }
 function buildRenewStage1SheetHTML(a){
   return `<div class="sheet rp">
-    <h2>『${escapeHtml(rpSpaceName())}』 입주 연장심사 평가표(${a.track}) — 1차 서류심사</h2>
+    <h2>『${escapeHtml(rpSpaceName())}』 입주 연장심사 평가표<span class="trk">(${a.track})</span> — 1차 서류심사</h2>
     ${rpInfoTable(a)}
     ${renewStage1TableHTML(a)}
     <div class="signrow"><span>평 가 일 : ${fmtDateKo(a.stage1 && a.stage1.date)}</span></div>
@@ -4235,7 +4245,7 @@ function buildPromoStage1SheetHTML(a){
   const rows = PROMO_ROWS.map(([k, label]) => `
     <tr><td class="grp" rowspan="2">${label}</td><td class="left">${box(tgt === '키움')} 키움 &nbsp; ${text(k, '키움')}</td><td>${tgt === '키움' && s.checks && s.checks[k] ? 'V' : ''}</td></tr>
     <tr><td class="left">${box(tgt === '이룸')} 이룸 &nbsp; ${text(k, '이룸')}</td><td>${tgt === '이룸' && s.checks && s.checks[k] ? 'V' : ''}</td></tr>`).join('');
-  return `<div class="sheet rp">
+  return `<div class="sheet rp promo-s1">
     <h2>『${escapeHtml(rpSpaceName())}』<br>입주기업 승급(키움, 이룸) 서류 적합성 평가표</h2>
     <table class="info"><tr><td class="lbl">입주 구분</td><td colspan="3">${box(a.track === '틔움')} 틔움 &nbsp;&nbsp;&nbsp; ${box(a.track === '키움')} 키움</td></tr>
       <tr><td class="lbl">기업명</td><td>${escapeHtml(a.company)}</td><td class="lbl">대표명</td><td>${escapeHtml(a.ceo)}</td></tr></table>
