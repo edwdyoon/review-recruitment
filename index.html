@@ -593,7 +593,7 @@
 
   <!-- ============ 신청서 PDF → 접수리스트 (관리자) — 신규: 입주신청서(제2호 서식), 연장·승급: 연장(승급)신청서(서식 제9호) ============ -->
   <div class="card" id="pdfIntakePanel" style="display:none;">
-    <h2>📄 신청서 PDF·한글 파일로 접수리스트 만들기 (관리자)</h2>
+    <h2>📄 신청서 PDF·한글 파일로 심사대상 리스트 만들기 (관리자)</h2>
     <p class="hint">기업들이 낸 <b id="pdfIntakeKind">연장·승급 신청서 PDF</b>(여러 기업을 합친 파일도 가능)를 넣으면 신청서 내용을 읽어 접수리스트로 정리합니다. 내용을 확인·수정한 뒤 <b>접수리스트 출력</b>, <b>엑셀 다운로드</b>, <b>앱 접수리스트에 등록</b>을 할 수 있습니다. 파일은 이 브라우저 안에서만 읽으며 서버로 보내지 않습니다.</p>
     <div class="dropzone" id="pdfDropZone">
       <p>📂 신청서 PDF·한글(.hwp·.hwpx) 파일을 여기로 끌어다 놓으세요</p>
@@ -1263,7 +1263,7 @@ function cancelEditIntake(){
   document.getElementById('intakeCancelBtn').style.display = 'none';
 }
 
-// 심사대상 리스트의 "수정": 연장·승급은 "접수리스트 만들기" 표로 불러와 고침(신청서에서 읽은 주소·입주기간 등도 함께)
+// 심사대상 리스트의 "수정": 연장·승급은 "심사대상 리스트 만들기" 표로 불러와 고침(신청서에서 읽은 주소·입주기간 등도 함께)
 //   가·감점은 표 아래 "가·감점 수정" 버튼으로 ① 심사대상 리스트 등록 양식에서
 function editApplicant(id){
   const a = DB.applicants.find(x=>x.id===id);
@@ -1273,7 +1273,7 @@ function editApplicant(id){
   editApplicantForm(id);
 }
 function rpEditInPdf(a){
-  if(pdfState.recs.length && !pdfState.editId && pdfState.mode === 'rp' && !confirm('"접수리스트 만들기"에 읽어 둔 신청서 결과가 있습니다.\n등록하지 않은 내용은 지워지고 이 기업 수정 화면으로 바뀝니다. 계속할까요?')) return;
+  if(pdfState.recs.length && !pdfState.editId && pdfState.mode === 'rp' && !confirm('"심사대상 리스트 만들기"에 읽어 둔 신청서 결과가 있습니다.\n등록하지 않은 내용은 지워지고 이 기업 수정 화면으로 바뀝니다. 계속할까요?')) return;
   const ap = a.apply || {};
   const r = { exam: applicantExamType(a), track: a.track || '', targetTrack: a.targetTrack || '', company: a.company || '', ceo: a.ceo || '', room: a.room || '', item: a.item || '',
     phone: a.phone || '', email: a.email || '', bizNo: ap.bizNo || '', corpNo: ap.corpNo || '', addr: ap.addr || '', emailStaff: ap.emailStaff || '',
