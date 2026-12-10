@@ -4028,6 +4028,9 @@ const RP_PRINT_CSS = `
     .agg table{width:100%;border-collapse:collapse;}
     .agg table th, .agg table td{border:1px solid #333;padding:4px 5px;font-size:10.5px;text-align:center;}
     .agg table td.left{text-align:left;}
+    .agg.narrow table th, .agg.narrow table td{font-size:9px;padding:3px 2px;overflow-wrap:anywhere;word-break:keep-all;}
+    .agg.narrow table td.em{word-break:break-all;}
+    .agg.narrow table td.nw{white-space:nowrap;}
     .agg .meta{text-align:center;color:#444;margin:0 0 8px;font-size:12px;}
     .agg .hint{font-size:11px;color:#333;margin-top:8px;}
 `;
@@ -5775,22 +5778,24 @@ function printPdfIntakeList(){
   if(!list.length){ alert('출력할 기업이 없습니다. "등록" 칸을 체크하세요.'); return; }
   printIntakeRecs(list);
 }
-function printIntakeRecs(list){
+function printIntakeRecs(list, opt){
+  opt = opt || {};
+  const what = opt.target ? '심사대상 리스트' : '신청 접수리스트';
   const section = exam => {
     const rs = list.filter(r => r.exam === exam);
     if(!rs.length) return '';
-    return `<div class="sheet agg">
-      <h2>『${escapeHtml(rpSpaceName())}』 입주기업 ${exam} 신청 접수리스트</h2>
-      <p class="meta">접수 ${rs.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
+    return `<div class="sheet agg${opt.target ? ' narrow' : ''}">
+      <h2>『${escapeHtml(rpSpaceName())}』 입주기업 ${exam} ${what}</h2>
+      <p class="meta">${opt.target ? '대상' : '접수'} ${rs.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
       <table><thead><tr><th>연번</th><th>입주형태</th>${exam === '승급' ? '<th>신청 트랙</th>' : ''}<th>호실</th><th>기업명</th><th>대표자</th><th>사업자등록번호</th><th>주 생산품</th><th>연락처</th><th>이메일(대표자)</th><th>현재 입주기간</th><th>${exam === '승급' ? '(승급) 입주 희망 기간' : '입주 연장 희망 기간'}</th><th>신청일</th></tr></thead>
       <tbody>${rs.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.track || '')}</td>${exam === '승급' ? `<td>${escapeHtml(r.targetTrack || '')}</td>` : ''}<td>${escapeHtml(r.room || '')}</td>
-        <td class="left">${escapeHtml(r.company || '')}</td><td>${escapeHtml(r.ceo || '')}</td><td>${escapeHtml(r.bizNo || '')}</td><td class="left">${escapeHtml(r.item || '')}</td>
-        <td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(r.email || '')}</td><td>${escapeHtml(r.curPeriod || '')}</td><td>${escapeHtml(r.wantPeriod || '')}</td><td>${escapeHtml(r.applyDate || '')}</td></tr>`).join('')}</tbody></table>
+        <td class="left">${escapeHtml(r.company || '')}</td><td class="nw">${escapeHtml(r.ceo || '')}</td><td class="nw">${escapeHtml(r.bizNo || '')}</td><td class="left">${escapeHtml(r.item || '')}</td>
+        <td class="nw">${escapeHtml(r.phone || '')}</td><td class="em">${escapeHtml(r.email || '')}</td><td>${escapeHtml(r.curPeriod || '')}</td><td>${escapeHtml(r.wantPeriod || '')}</td><td class="nw">${escapeHtml(r.applyDate || '')}</td></tr>`).join('')}</tbody></table>
       <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
     </div>`;
   };
   const exams = ['연장', '승급'].filter(x => list.some(r => r.exam === x));
-  rpOpenPrintWindow(`${exams.join('·')} 신청 접수리스트`, section('연장') + section('승급'), true);
+  rpOpenPrintWindow(`${exams.join('·')} ${what}`, section('연장') + section('승급'), !opt.target);
 }
 function exportPdfIntakeList(){
   if(pdfNewMode()) return exportNewPdfList();
@@ -5827,21 +5832,21 @@ const newListRow = (a, i) => [i + 1, a.no || '', a.track || '', a.company || '',
 function exportRegisteredList(){
   const list = registeredApplicants();
   if(!list.length){ alert('심사대상 리스트가 없습니다.'); return; }
-  const name = `${EXAM_LABEL[currentExamType].replace('심사', '')}_접수리스트_${todayStr()}.xlsx`;
-  if(currentExamType === '신규') downloadBlob(buildXlsxBlob('신규_접수리스트', [NEW_LIST_HEAD].concat(list.map(newListRow))), name);
+  const name = `${EXAM_LABEL[currentExamType].replace('심사', '')}_심사대상_리스트_${todayStr()}.xlsx`;
+  if(currentExamType === '신규') downloadBlob(buildXlsxBlob('신규_심사대상_리스트', [NEW_LIST_HEAD].concat(list.map(newListRow))), name);
   else exportIntakeRecs(list.map(applicantToRec), name);
 }
 function printRegisteredList(){
   const list = registeredApplicants();
   if(!list.length){ alert('심사대상 리스트가 없습니다.'); return; }
-  if(currentExamType !== '신규'){ printIntakeRecs(list.map(applicantToRec)); return; }
-  rpOpenPrintWindow('신규 신청 접수리스트', `<div class="sheet agg">
-    <h2>『${escapeHtml(rpSpaceName())}』 입주기업 신규 신청 접수리스트</h2>
-    <p class="meta">접수 ${list.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
+  if(currentExamType !== '신규'){ printIntakeRecs(list.map(applicantToRec), { target: true }); return; }
+  rpOpenPrintWindow('신규 심사대상 리스트', `<div class="sheet agg narrow">
+    <h2>『${escapeHtml(rpSpaceName())}』 입주기업 신규 심사대상 리스트</h2>
+    <p class="meta">대상 ${list.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
     <table><thead><tr>${NEW_LIST_HEAD.map(h => `<th>${h}</th>`).join('')}</tr></thead>
-    <tbody>${list.map((a, i) => `<tr>${newListRow(a, i).map((v, k) => `<td${k === 3 || k === 6 ? ' class="left"' : ''}>${escapeHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    <tbody>${list.map((a, i) => `<tr>${newListRow(a, i).map((v, k) => `<td${k === 3 || k === 6 ? ' class="left"' : k === 8 ? ' class="em"' : ''}>${escapeHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
-  </div>`, true);
+  </div>`, false);
 }
 /* ================= 대상기업 명단(안내문) ↔ 접수리스트 비교 → 미제출 확인 =================
    안내문(.hwpx)의 "구분·NO·기업명·대표자·입주호실·협약기간·아이템명" 표를 읽어 이 PC localStorage에만 저장.
