@@ -440,7 +440,7 @@
       <path d="M170 22 l4 4 l8 -8" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
     <div>
-      <p>심사는 <span class="hl">① 접수리스트 등록</span> → <span class="hl">② 위원 평가 입력</span> → ③ 위원별 평가결과 → ④ 집계 결과 순서로 진행됩니다.</p>
+      <p>심사는 <span class="hl">① 심사대상 리스트 등록</span> → <span class="hl">② 위원 평가 입력</span> → ③ 위원별 평가결과 → ④ 집계 결과 순서로 진행됩니다.</p>
       <p>위원은 신청자를 선택해 항목별 점수를 입력한 뒤 <span class="hl">평가 저장</span> 버튼을 눌러주시기 바랍니다.</p>
       <p class="gap">예) 평가 회차 선택 → 신청자 선택 → 점수 입력(Enter로 다음 칸 이동) → 평가 저장</p>
       <p class="warn">※ 같은 위원이 같은 신청자를 두 번 평가할 수 없으며, 집계 결과는 담당자 PIN으로만 열람할 수 있습니다.</p>
@@ -502,8 +502,25 @@
       <span class="muted" id="srvEvalInfo"></span>
     </div>
 
+    <h4 style="margin:16px 0 4px;">📝 평가 보안 및 개인정보 수집동의서</h4>
+    <p class="hint" style="margin:0 0 6px;">위원이 앱에서 직접 작성·제출하는 서식입니다. "서식 편집"에서 문구(연도·권역·심사명·일시·장소 등)를 고친 뒤 <b>"서식 배포"</b>를 누르면 위원 화면의 <b>"평가 보안 및 개인정보 수집동의서 작성"</b> 버튼에 나타납니다. 주민등록번호·계좌 등 개인정보는 서버에 암호문으로만 저장되고 이 PC에는 남지 않습니다(심사 종료 후 "전체 초기화"로 함께 삭제).</p>
+    <div class="srv-row">
+      <button type="button" class="secondary" onclick="csOpenEditor()">✏️ 서식 편집</button>
+      <button type="button" onclick="csPublish()">서식 배포</button>
+      <span class="muted" id="csFormInfo"></span>
+    </div>
+    <div class="srv-row">
+      <button type="button" class="secondary" onclick="csLoadStatus()">제출현황 새로고침</button>
+      <button type="button" class="secondary" onclick="csPrintAll()">🖨 제출 서류 일괄 출력</button>
+      <span class="muted" id="csStatusInfo"></span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table><thead><tr><th>위원명</th><th>참여일자</th><th>제출</th><th>제출일시</th><th>소속 / 직위</th><th>연락처</th><th>주민등록번호</th><th>관리</th></tr></thead>
+      <tbody id="csStatusTbody"><tr><td colspan="8" class="empty">관리자 로그인 후 "제출현황 새로고침"을 누르세요.</td></tr></tbody></table>
+    </div>
+
     <h3>2. 접수리스트 배포</h3>
-    <p class="hint">아래 "① 접수리스트 등록"에 등록된 <b class="srvExamLabel"></b> 신청자 <b id="srvLocalCount">0</b>건을 위원들에게 보냅니다. 연락처·이메일은 보내지 않습니다. 신청자를 고친 뒤에는 다시 배포하세요.</p>
+    <p class="hint">아래 "① 심사대상 리스트 등록"에 등록된 <b class="srvExamLabel"></b> 신청자 <b id="srvLocalCount">0</b>건을 위원들에게 보냅니다. 연락처·이메일은 보내지 않습니다. 신청자를 고친 뒤에는 다시 배포하세요.</p>
     <div class="srv-row">
       <button type="button" onclick="srvPublish()">접수리스트 배포</button>
       <span class="muted" id="srvPublishInfo"></span>
@@ -589,7 +606,7 @@
       <b style="font-size:13.5px;">이미 등록한 접수리스트</b>
       <button type="button" class="secondary small" onclick="exportRegisteredList()">📊 엑셀 다운로드</button>
       <button type="button" class="secondary small" onclick="printRegisteredList()">🖨 출력 / PDF 저장</button>
-      <span class="muted">— 아래 "① 접수리스트 등록"에 저장된 기업으로 만듭니다(다시 접속해도 사용 가능).</span>
+      <span class="muted">— 아래 "① 심사대상 리스트 등록"에 저장된 기업으로 만듭니다(다시 접속해도 사용 가능).</span>
     </div>
     <div id="pdfResult"></div>
   </div>
@@ -597,7 +614,7 @@
   <!-- ============ 대상기업 명단 ↔ 접수리스트 비교 → 미제출 확인 (관리자, 연장·승급) ============ -->
   <div class="card" id="targetCheckPanel" style="display:none;">
     <h2>📋 대상기업 대비 미제출 확인 (관리자)</h2>
-    <p class="hint"><b id="tcKind">연장심사</b> 안내문(.hwpx)을 넣으면 안내문의 <b>대상기업 표</b>를 읽어 대상 명단으로 저장하고, 아래 "① 접수리스트 등록"에 등록된 기업과 비교해 <b>미제출 기업</b>을 보여줍니다. 연장·승급 안내문을 한 번에 넣어도 각각 나뉘어 저장됩니다. 명단은 <b>이 PC 브라우저에만</b> 저장되며 서버로 보내지 않습니다.</p>
+    <p class="hint"><b id="tcKind">연장심사</b> 안내문(.hwpx)을 넣으면 안내문의 <b>대상기업 표</b>를 읽어 대상 명단으로 저장하고, 아래 "① 심사대상 리스트 등록"에 등록된 기업과 비교해 <b>미제출 기업</b>을 보여줍니다. 연장·승급 안내문을 한 번에 넣어도 각각 나뉘어 저장됩니다. 명단은 <b>이 PC 브라우저에만</b> 저장되며 서버로 보내지 않습니다.</p>
     <div class="dropzone" id="tcDropZone">
       <p>📂 연장·승급 심사 안내문(.hwpx)을 여기로 끌어다 놓으세요</p>
       <p class="muted">또는 <button type="button" class="secondary small" onclick="document.getElementById('tcFileInput').click()">안내문 선택</button> · 한글에서 "다른 이름으로 저장 → HWPX"로 저장한 파일</p>
@@ -613,9 +630,9 @@
     <div id="tcResult" style="margin-top:10px;"></div>
   </div>
 
-  <!-- ============ 1. 접수리스트 등록 (상단) ============ -->
+  <!-- ============ 1. 심사대상 리스트 등록 (상단) ============ -->
   <div class="card" id="section-intake">
-    <h2>① 접수리스트 등록</h2>
+    <h2>① 심사대상 리스트 등록</h2>
     <p class="hint">신청자를 등록하면 트랙(틔움/키움/이룸)에 맞는 1차·2차 평가표가 자동으로 준비됩니다. 가점(평가표 항목 그대로 체크)·감점(담당자 자유 입력)도 이 화면에서 바로 입력할 수 있습니다.</p>
 
     <div class="dropzone" id="dropZone">
@@ -674,7 +691,7 @@
     </form>
 
     <div class="toolbar">
-      <h3 style="margin:0;">등록된 접수리스트 <span class="muted" id="applicantCount"></span></h3>
+      <h3 style="margin:0;">심사대상 리스트 <span class="muted" id="applicantCount"></span></h3>
       <span style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" class="secondary" onclick="exportRegisteredList()">📊 엑셀 다운로드</button>
         <button type="button" class="secondary" onclick="printRegisteredList()">🖨 출력 / PDF 저장</button>
@@ -712,6 +729,12 @@
       <tbody id="applicantTbody"></tbody>
     </table>
     </div>
+  </div>
+
+  <!-- ============ 위원: 평가 보안 및 개인정보 수집동의서 ============ -->
+  <div class="cs-bar" id="consentBar" style="display:none;">
+    <button type="button" class="cs-open" onclick="csOpenEvaluator()">📝 평가 보안 및 개인정보 수집동의서 작성</button>
+    <span id="consentBarStatus"></span>
   </div>
 
   <!-- ============ 탭: 위원 평가 입력 / 위원별 평가결과 / 집계 결과 ============ -->
@@ -1120,7 +1143,7 @@ function loadDB(){
 function saveDB(){ try{ rpSyncDual(); }catch(e){} localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); }
 function nextId(){ DB.seq = (DB.seq||0) + 1; return 'id_' + DB.seq; }
 
-/* ================= 접수리스트 등록 ================= */
+/* ================= 심사대상 리스트 등록 ================= */
 let editingApplicantId = null;
 
 document.getElementById('f_track').addEventListener('change', renderBonusChecks);
@@ -1240,8 +1263,8 @@ function cancelEditIntake(){
   document.getElementById('intakeCancelBtn').style.display = 'none';
 }
 
-// 등록된 접수리스트의 "수정": 연장·승급은 "접수리스트 만들기" 표로 불러와 고침(신청서에서 읽은 주소·입주기간 등도 함께)
-//   가·감점은 표 아래 "가·감점 수정" 버튼으로 ① 접수리스트 등록 양식에서
+// 심사대상 리스트의 "수정": 연장·승급은 "접수리스트 만들기" 표로 불러와 고침(신청서에서 읽은 주소·입주기간 등도 함께)
+//   가·감점은 표 아래 "가·감점 수정" 버튼으로 ① 심사대상 리스트 등록 양식에서
 function editApplicant(id){
   const a = DB.applicants.find(x=>x.id===id);
   if(!a) return;
@@ -1254,9 +1277,9 @@ function rpEditInPdf(a){
   const ap = a.apply || {};
   const r = { exam: applicantExamType(a), track: a.track || '', targetTrack: a.targetTrack || '', company: a.company || '', ceo: a.ceo || '', room: a.room || '', item: a.item || '',
     phone: a.phone || '', email: a.email || '', bizNo: ap.bizNo || '', corpNo: ap.corpNo || '', addr: ap.addr || '', emailStaff: ap.emailStaff || '',
-    curPeriod: ap.curPeriod || '', wantPeriod: ap.wantPeriod || '', applyDate: ap.applyDate || '', reason: ap.reason || '', sel: true, file: '(등록된 접수리스트)', editId: a.id };
+    curPeriod: ap.curPeriod || '', wantPeriod: ap.wantPeriod || '', applyDate: ap.applyDate || '', reason: ap.reason || '', sel: true, file: '(심사대상 리스트)', editId: a.id };
   r.warn = pdfWarnings(r);
-  pdfState = { recs: [r], files: [`✏️ 등록된 접수리스트의 "${a.company}" 수정 중`], blank: [], mode: 'rp', editId: a.id };
+  pdfState = { recs: [r], files: [`✏️ 심사대상 리스트의 "${a.company}" 수정 중`], blank: [], mode: 'rp', editId: a.id };
   renderPdfResult();
   $id('pdfResult').scrollIntoView({ behavior: 'smooth', block: 'start' });   // 수정 표로 바로 이동
 }
@@ -1285,7 +1308,7 @@ function editApplicantForm(id){
   (a.penalties||[]).forEach(p=> addPenaltyRow(p.reason, p.score));
   document.getElementById('intakeSubmitBtn').textContent = '수정 저장';
   document.getElementById('intakeCancelBtn').style.display = 'inline-block';
-  document.getElementById('section-intake').scrollIntoView({ behavior: 'smooth', block: 'start' });   // ① 접수리스트 등록 칸으로 이동
+  document.getElementById('section-intake').scrollIntoView({ behavior: 'smooth', block: 'start' });   // ① 심사대상 리스트 등록 칸으로 이동
 }
 
 function deleteApplicant(id){
@@ -1782,7 +1805,7 @@ function renderEvalForm(){
 
   if(String(round) === '1'){
     html += `<div class="bonus-box" style="margin-top:10px;">
-      <h3 style="margin-top:0;">가·감점 사항 <span class="muted">(접수리스트 등록 시 담당자가 확인·입력 — 위원 수정 불가)</span></h3>
+      <h3 style="margin-top:0;">가·감점 사항 <span class="muted">(심사대상 리스트 등록 시 담당자가 확인·입력 — 위원 수정 불가)</span></h3>
       <div>${getBonusList(applicant.track).map(b=>`
         <div class="checkline">
           <input type="checkbox" disabled ${applicant.bonus && applicant.bonus[b.key] ? 'checked' : ''}>
@@ -3235,7 +3258,7 @@ function renderStage1List(){
   const ex = currentExamType, box = $id('stage1List');
   if(ex === '신규'){ box.innerHTML = ''; return; }
   const apps = sortByTrackOrder(DB.applicants.filter(a => !a._srv && applicantExamType(a) === ex));
-  if(!apps.length){ box.innerHTML = '<p class="empty">아래 "① 접수리스트 등록"에서 신청 기업을 먼저 등록하세요(신청서 PDF로 한 번에 등록할 수도 있습니다).</p>'; return; }
+  if(!apps.length){ box.innerHTML = '<p class="empty">아래 "① 심사대상 리스트 등록"에서 신청 기업을 먼저 등록하세요(신청서 PDF로 한 번에 등록할 수도 있습니다).</p>'; return; }
   let done = 0, rows = '';
   apps.forEach((a, i) => {
     let resultHtml;
@@ -5698,14 +5721,14 @@ function renderPdfResult(){
   const ed = pdfState.editId;
   box.innerHTML = `<div class="toolbar" style="margin-top:10px;"><h3 style="margin:0;">${ed ? '✏️ 등록된 신청자 수정' : `읽은 신청서 ${R.length}건 <span class="muted">(연장 ${nRenew} · 승급 ${nPromo})</span>`}</h3></div>
     <p class="muted" style="margin:4px 0;">${pdfState.files.map(escapeHtml).join('<br>')}</p>
-    ${pdfState.blank.length ? `<p class="pdf-warn">⚠ 글자가 없는 쪽(스캔 이미지 등): ${escapeHtml(pdfState.blank.join(' / '))} — 이 쪽에 신청서가 있다면 아래 표에 직접 추가하거나 "① 접수리스트 등록"에서 입력하세요.</p>` : ''}
+    ${pdfState.blank.length ? `<p class="pdf-warn">⚠ 글자가 없는 쪽(스캔 이미지 등): ${escapeHtml(pdfState.blank.join(' / '))} — 이 쪽에 신청서가 있다면 아래 표에 직접 추가하거나 "① 심사대상 리스트 등록"에서 입력하세요.</p>` : ''}
     <p class="hint">칸을 눌러 바로 고칠 수 있습니다. "확인" 표시는 읽지 못한 칸입니다. 주소·법인등록번호·실무자 이메일·신청 사유는 엑셀에 함께 들어갑니다.</p>
     <div style="overflow-x:auto;"><table><thead><tr><th>등록</th><th>연번</th><th>구분</th><th>현재 트랙</th><th>신청 트랙</th>${PDF_COLS.map(([, l]) => `<th>${l}</th>`).join('')}<th>확인</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="16" class="empty">신청서 서식을 찾지 못했습니다.</td></tr>'}</tbody></table></div>
     <div class="srv-row" style="margin-top:10px;">${ed ? `
       <button type="button" onclick="registerPdfIntake()">✔ 수정 저장</button>
       <button type="button" class="secondary" onclick="rpEditCancel()">수정 취소</button>
-      <button type="button" class="secondary small" onclick="editApplicantForm('${ed}')">가·감점 수정 (① 접수리스트 등록 양식)</button>` : `
+      <button type="button" class="secondary small" onclick="editApplicantForm('${ed}')">가·감점 수정 (① 심사대상 리스트 등록 양식)</button>` : `
       <button type="button" class="secondary small" onclick="pdfAddRow()">+ 행 추가</button>
       <button type="button" onclick="printPdfIntakeList()">🖨 접수리스트 출력</button>
       <button type="button" class="secondary" onclick="exportPdfIntakeList()">엑셀 다운로드</button>
@@ -5788,7 +5811,7 @@ function exportIntakeRecs(list, filename){
   downloadBlob(buildXlsxBlob('접수리스트', [head].concat(rows)), filename);
 }
 
-/* ---- 등록된 접수리스트(앱에 저장된 신청자)를 그대로 엑셀·출력 — 다시 접속해도 사용 가능 ---- */
+/* ---- 심사대상 리스트(앱에 저장된 신청자)를 그대로 엑셀·출력 — 다시 접속해도 사용 가능 ---- */
 function registeredApplicants(){
   const tf = $id('applicantTrackFilter').value;
   return sortByTrackOrder(DB.applicants.filter(a => !a._srv && applicantExamType(a) === currentExamType && (!tf || a.track === tf)));
@@ -5803,14 +5826,14 @@ const NEW_LIST_HEAD = ['연번','접수번호','트랙','기업명','대표자',
 const newListRow = (a, i) => [i + 1, a.no || '', a.track || '', a.company || '', a.ceo || '', a.room || '', a.item || '', a.phone || '', a.email || ''];
 function exportRegisteredList(){
   const list = registeredApplicants();
-  if(!list.length){ alert('등록된 접수리스트가 없습니다.'); return; }
+  if(!list.length){ alert('심사대상 리스트가 없습니다.'); return; }
   const name = `${EXAM_LABEL[currentExamType].replace('심사', '')}_접수리스트_${todayStr()}.xlsx`;
   if(currentExamType === '신규') downloadBlob(buildXlsxBlob('신규_접수리스트', [NEW_LIST_HEAD].concat(list.map(newListRow))), name);
   else exportIntakeRecs(list.map(applicantToRec), name);
 }
 function printRegisteredList(){
   const list = registeredApplicants();
-  if(!list.length){ alert('등록된 접수리스트가 없습니다.'); return; }
+  if(!list.length){ alert('심사대상 리스트가 없습니다.'); return; }
   if(currentExamType !== '신규'){ printIntakeRecs(list.map(applicantToRec)); return; }
   rpOpenPrintWindow('신규 신청 접수리스트', `<div class="sheet agg">
     <h2>『${escapeHtml(rpSpaceName())}』 입주기업 신규 신청 접수리스트</h2>
@@ -6453,6 +6476,7 @@ async function srvLoadEvaluators(){
     srvEvaluatorsDraft.forEach(v => { if(!v.date && saved[v.name]) v.date = saved[v.name]; });
     panelRememberDates(srvEvaluatorsDraft);
     document.getElementById('srvEvalInfo').textContent = '';
+    csLoadStatus(true);
   }catch(e){
     srvEvaluatorsDraft = srvEvaluatorsDraft || [];
     document.getElementById('srvEvalInfo').textContent = '⚠ ' + e.message;
@@ -6520,12 +6544,386 @@ async function srvSaveEvaluators(){
     srvRenderEvaluators();
     const bad = Object.entries(panelDateCounts(evaluatorDates())).filter(([d, k]) => k !== 3 && k !== 5).map(([d, k]) => `${fmtMD(d)} ${k}명`);
     document.getElementById('srvEvalInfo').textContent = `✅ 저장되었습니다 (위원 ${r.count}명). 위원명과 접속코드를 각 위원에게 전달하세요.` + (bad.length ? ` ⚠ 위원 수 확인: ${bad.join(", ")} (하루 3명 또는 5명)` : '');
+    csLoadStatus(true);
   }catch(e){ alert(e.message); }
 }
+/* ================= 평가 보안 및 개인정보 수집동의서 =================
+   담당자: 서버 관리 → 1. 평가위원 등록 아래에서 서식(문구) 편집 → 배포, 제출현황 확인·일괄 출력
+   위원: "② 위원 평가 입력" 탭 위 버튼 → 담당자가 배포한 서식에 직접 입력·동의 체크·제출
+   서식 색상·글꼴은 references "평가 보안 및 개인정보 수집동의서(양식)" 그대로.
+   개인정보(주민등록번호·계좌 등)는 서버에만 암호문으로 저장 — 이 브라우저 저장소·자동 백업에는 남기지 않는다(화면 메모리에만). */
+const CS_DRAFT_KEY = 'gbsa_consent_form_draft_v1';   // 담당자가 편집 중인 서식 문구(개인정보 없음)
+const CS_DEFAULT = {
+  band: '서면평가 참석 확인서',
+  title: '신규 입주기업 서면평가 참석 확인서',
+  pledgeHead: '<보안 및 청렴 서약>',
+  pledge: '본인은 경기도경제과학원이 실시하는 20**년「경기창업혁신공간 (    )권 입주기업(            ) (      )평가 위원」으로 참석을 수락하며, 서면평가 과정에서 취득한 관련 정보에 대한 보안을 유지할 것을 확약합니다.',
+  privacyHead: '<개인정보 수집 및 이용 안내 동의>',
+  privacy: '수집·이용 목적: 참석수당 및 여비 지급에 필요한 최소한의 개인정보 처리\n수집 항목(필수): 성명, 소속, 직위, 연락처, 주민등록번호, 자택주소, 입금계좌(은행명·계좌번호)\n보유·이용 기간: 수집·이용 목적 달성 시 지체 없이 파기하되, 관련 법령에서 정한 기간 동안은 예외적으로 보관하며, 보관 시 개인정보보호 방침을 준수합니다.',
+  committee: '<경기창업혁신공간 (    )권 입주기업 (         ) (     )평가 위원회>',
+  examName: '', examWhen: '', examPlace: '',
+  agree: '위 사항에 동의합니다.',
+  to: '경기도경제과학진흥원장 귀하'
+};
+const CS_FIELDS = [
+  ['band', '상단 띠 제목', 'text'], ['title', '서식 제목', 'text'],
+  ['pledgeHead', '1. 소제목', 'text'], ['pledge', '1. 서약 문장 (줄마다 ■ 항목)', 'area'],
+  ['privacyHead', '2. 소제목', 'text'], ['privacy', '2. 안내 문장 (줄마다 ■ 항목)', 'area'],
+  ['committee', '3. 위원회 제목', 'text'], ['examName', '심사명', 'text'], ['examWhen', '심사일시', 'text'], ['examPlace', '심사장소', 'text'],
+  ['agree', '동의 문구', 'text'], ['to', '수신', 'text']
+];
+const CS_FONT_HEAD = '"HY헤드라인M","HYHeadLine M","맑은 고딕","Malgun Gothic",sans-serif';
+const CS_CSS = `
+  .cs-doc{font-family:"휴먼명조","HumanMyeongjo","바탕",Batang,serif;color:#000;font-size:12pt;width:180mm;max-width:100%;margin:0 auto;box-sizing:border-box;background:#fff;text-align:left;}
+  .cs-doc, .cs-doc *{-webkit-print-color-adjust:exact;print-color-adjust:exact;color-adjust:exact;}
+  .cs-band{display:flex;align-items:flex-end;border-bottom:2px solid #003366;margin:0 0 7mm;}
+  .cs-band .tag{background:#003366;color:#FFFFFF;font-family:${CS_FONT_HEAD};font-size:17pt;line-height:1.5;padding:1px 20px;}
+  .cs-band .ttl{color:#003366;font-family:${CS_FONT_HEAD};font-size:16pt;padding:0 12px 2px;}
+  .cs-box{border:2px solid #000;padding:8mm 9mm 7mm;}
+  .cs-title{text-align:center;font-family:${CS_FONT_HEAD};font-size:17pt;text-decoration:underline;text-underline-offset:5px;margin:0 0 7mm;}
+  .cs-h{font-family:"HY견고딕","HYGothic-Extra","맑은 고딕","Malgun Gothic",sans-serif;font-weight:bold;font-size:12pt;margin:6mm 0 2mm;}
+  .cs-h:first-of-type{margin-top:0;}
+  .cs-li{position:relative;padding-left:1.5em;line-height:1.65;text-align:justify;margin:0;font-size:12pt;}
+  .cs-li::before{content:"■";position:absolute;left:0;font-size:11pt;}
+  .cs-agree{font-weight:bold;font-size:13pt;margin:8mm 0 4mm;}
+  .cs-agree .box{display:inline-block;width:15px;height:15px;border:1.5px solid #000;vertical-align:-2px;margin-left:4px;text-align:center;line-height:13px;font-size:13px;}
+  .cs-doc table.cs-tbl{width:100%;border-collapse:collapse;margin:0;font-size:12pt;table-layout:fixed;}
+  .cs-doc table.cs-tbl th{background:#D6D6D6;color:#000;font-family:"한양중고딕","맑은 고딕","Malgun Gothic",sans-serif;font-weight:bold;border:1px solid #000;padding:3px 6px;white-space:nowrap;text-align:center;font-size:12pt;}
+  .cs-doc table.cs-tbl td{border:1px solid #000;padding:3px 6px;background:#fff;color:#000;text-align:left;font-size:12pt;height:22px;word-break:break-all;}
+  .cs-sig{color:#939393;white-space:nowrap;flex:0 0 auto;}
+  .cs-h, .cs-li, .cs-title, .cs-band .ttl{white-space:pre-wrap;}   /* 양식의 "(    )권" 같은 빈칸 유지 */
+  .cs-namecell .cs-in{flex:1 1 auto;min-width:0;}
+  .cs-namecell{display:flex;justify-content:space-between;align-items:center;gap:6px;}
+  .cs-sigwrap{position:relative;display:inline-block;white-space:nowrap;}
+  .cs-sigwrap img{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:34px;max-width:110px;}
+  .cs-date{text-align:right;font-size:14pt;margin:4mm 0 3mm;}
+  .cs-to{text-align:right;font-weight:bold;font-size:15pt;}
+  .cs-doc input.cs-in{width:100%;box-sizing:border-box;border:0;border-bottom:1px dashed #999;border-radius:0;font:inherit;font-size:12pt;background:#FFFBE6;padding:2px 4px;margin:0;min-height:0;height:auto;}
+  .cs-doc input.cs-in:focus{outline:2px solid #003366;background:#fff;}
+  .cs-doc label.cs-agree-lab{cursor:pointer;user-select:none;}
+  .cs-doc input.cs-check{width:20px;height:20px;margin:0 0 0 6px;vertical-align:-4px;cursor:pointer;accent-color:#003366;}
+  .cs-acct{display:flex;gap:8px;align-items:center;}
+  .cs-acct span{white-space:nowrap;}
+`;
+const CS_UI_CSS = `
+  .cs-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;}
+  .cs-bar .cs-open{background:#003366;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:bold;cursor:pointer;}
+  .cs-bar .cs-open:hover{filter:brightness(1.15);}
+  .cs-bar .cs-done{color:#1b7a3a;font-weight:bold;}
+  .cs-bar .cs-todo{color:#b23b00;font-weight:bold;}
+  .cs-modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:3000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 10px;}
+  .cs-modal-in{background:#f4f6f9;border-radius:10px;max-width:980px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3);}
+  .cs-modal-head{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#003366;color:#fff;border-radius:10px 10px 0 0;}
+  .cs-modal-head button{background:#fff;color:#003366;border:0;border-radius:6px;padding:4px 10px;cursor:pointer;}
+  .cs-modal-body{padding:14px;}
+  .cs-modal-foot{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;padding:10px 16px 16px;}
+  .cs-paper{background:#fff;padding:12mm 10mm;box-shadow:0 1px 4px rgba(0,0,0,.15);overflow-x:auto;}
+  .cs-editor{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:14px;}
+  .cs-editor .fields label{display:block;font-size:12px;font-weight:600;margin:8px 0 2px;}
+  .cs-editor .fields input, .cs-editor .fields textarea{width:100%;box-sizing:border-box;font-size:13px;}
+  .cs-editor .fields textarea{min-height:90px;}
+  .cs-signbox{margin-top:10px;padding:8px 10px;background:#fff;border:1px dashed #9aa5b5;border-radius:6px;font-size:13px;}
+  .cs-signbox canvas{display:block;border:1px solid #888;background:#fff;touch-action:none;cursor:crosshair;margin:6px 0;max-width:100%;}
+  @media (max-width:760px){ .cs-editor{grid-template-columns:1fr;} }
+`;
+(function(){ const st = document.createElement('style'); st.id = 'csStyle'; st.textContent = CS_CSS + CS_UI_CSS; document.head.appendChild(st); })();
+
+function csLines(s){ return String(s || '').split('\n').map(x => x.trim()).filter(Boolean); }
+function csToday(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function csDateKo(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  return m ? `${m[1]}년  ${+m[2]}월  ${+m[3]}일` : '20   년   월   일';
+}
+function csFmtTime(iso){ if(!iso) return ''; const d = new Date(iso); if(isNaN(d)) return ''; return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+function csMaskRrn(r){ const m = /^(\d{6})-?(\d)\d{6}$/.exec(String(r || '')); return m ? `${m[1]}-${m[2]}******` : ''; }
+
+/* 서식 그리기 — mode 'view'(값 표시·출력) / 'edit'(위원이 직접 입력) */
+function csSheetHTML(form, data, mode){
+  const f = Object.assign({}, CS_DEFAULT, form || {});
+  const d = data || {};
+  const E = escapeHtml;
+  const edit = mode === 'edit';
+  const inp = (id, v, extra) => `<input type="text" class="cs-in" id="cs_${id}" value="${E(v || '')}" autocomplete="off" ${extra || ''}>`;
+  const val = (k) => edit ? inp(k, d[k]) : E(d[k] || '');
+  const li = s => csLines(s).map(x => `<p class="cs-li">${E(x)}</p>`).join('');
+  const sig = d.sign && !edit ? `<span class="cs-sigwrap"><span class="cs-sig">(서명)</span><img src="${E(d.sign)}" alt="서명"></span>` : '<span class="cs-sig">(서명)</span>';
+  const agree = edit
+    ? `<label class="cs-agree-lab" for="cs_agree">${E(f.agree)}</label><input type="checkbox" class="cs-check" id="cs_agree" ${d.agree ? 'checked' : ''}>`
+    : `${E(f.agree)} <span class="box">${d.agree ? '✔' : ''}</span>`;
+  const rrn = edit ? inp('rrn', d.rrnMasked || '', 'inputmode="numeric" maxlength="14" placeholder="000000-0000000"') : E(d.rrn || '');
+  return `<div class="cs-doc">
+    <div class="cs-band"><span class="tag">붙임</span><span class="ttl">${E(f.band)}</span></div>
+    <div class="cs-box">
+      <div class="cs-title">${E(f.title)}</div>
+      <div class="cs-h">${E(f.pledgeHead)}</div>${li(f.pledge)}
+      <div class="cs-h">${E(f.privacyHead)}</div>${li(f.privacy)}
+      <div class="cs-h">${E(f.committee)}</div>
+      <p class="cs-li">심 사 명 : ${E(f.examName)}</p>
+      <p class="cs-li">심사일시 : ${E(f.examWhen)}</p>
+      <p class="cs-li">심사장소 : ${E(f.examPlace)}</p>
+      <div class="cs-agree">${agree}</div>
+      <table class="cs-tbl">
+        <colgroup><col style="width:19%"><col style="width:31%"><col style="width:19%"><col style="width:31%"></colgroup>
+        <tr><th>성&nbsp;&nbsp;&nbsp;명</th><td><div class="cs-namecell">${val('name')}${sig}</div></td><th>주민등록번호</th><td>${rrn}</td></tr>
+        <tr><th>소&nbsp;&nbsp;&nbsp;속</th><td>${val('org')}</td><th>직위(책)</th><td>${val('position')}</td></tr>
+        <tr><th>연 락 처</th><td>${val('phone')}</td><th>E-MAIL</th><td>${val('email')}</td></tr>
+        <tr><th>자택주소</th><td colspan="3">${val('addr')}</td></tr>
+        <tr><th>입금계좌(본인)</th><td colspan="3"><div class="cs-acct"><span>은 행 명 :</span>${edit ? `<span style="flex:0 0 26%;">${inp('bank', d.bank)}</span>` : `<span style="min-width:26%;">${E(d.bank || '')}</span>`}<span>계좌번호 :</span>${edit ? inp('account', d.account) : `<span>${E(d.account || '')}</span>`}</div></td></tr>
+      </table>
+      <div class="cs-date">${csDateKo(edit ? csToday() : (d.date || (d.submittedAt || '').slice(0, 10)))}</div>
+      <div class="cs-to">${E(f.to)}</div>
+    </div>
+  </div>`;
+}
+
+function csOpenModal(title, bodyHtml, footHtml){
+  let m = document.getElementById('csModal');
+  if(!m){
+    m = document.createElement('div'); m.id = 'csModal'; m.className = 'cs-modal';
+    m.innerHTML = '<div class="cs-modal-in" role="dialog" aria-modal="true"><div class="cs-modal-head"><b id="csModalTitle"></b><button type="button" onclick="csClose()">✕ 닫기</button></div><div class="cs-modal-body" id="csModalBody"></div><div class="cs-modal-foot" id="csModalFoot"></div></div>';
+    document.body.appendChild(m);
+  }
+  document.getElementById('csModalTitle').textContent = title;
+  document.getElementById('csModalBody').innerHTML = bodyHtml;
+  document.getElementById('csModalFoot').innerHTML = footHtml;
+  m.style.display = '';
+}
+function csClose(){
+  const m = document.getElementById('csModal');
+  if(m){ m.style.display = 'none'; document.getElementById('csModalBody').innerHTML = ''; }   // 입력한 개인정보를 화면에 남기지 않음
+}
+
+/* ---------- 위원: 작성·제출 ---------- */
+let csEval = null;   // { who, form, publishedAt, mine } — 메모리에만
+function csApplyUI(){
+  const bar = document.getElementById('consentBar');
+  if(!bar) return;
+  const s = srvOn() ? srvSession() : null;
+  bar.style.display = s ? '' : 'none';
+  if(!s){ csEval = null; return; }
+  if(!csEval || csEval.who !== s.name){ csEval = { who: s.name, loading: true }; csRefreshMine(); }
+  csRenderBar();
+}
+function csRenderBar(){
+  const st = document.getElementById('consentBarStatus');
+  if(!st) return;
+  const e = csEval;
+  if(!e || e.loading){ st.innerHTML = '<span class="muted">제출 상태 확인 중…</span>'; return; }
+  if(e.error){ st.innerHTML = `<span class="muted">⚠ ${escapeHtml(e.error)}</span>`; return; }
+  if(!e.form){ st.innerHTML = '<span class="muted">담당자가 아직 서식을 배포하지 않았습니다.</span>'; return; }
+  st.innerHTML = e.mine ? `<span class="cs-done">✅ 제출 완료 (${csFmtTime(e.mine.submittedAt)})</span>` : '<span class="cs-todo">● 미제출 — 작성 후 제출해 주세요</span>';
+}
+async function csRefreshMine(){
+  const auth = srvEvalAuth();
+  if(!auth) return;
+  try{
+    const r = await srvCall('getConsent', auth);
+    if(!srvEvalAuth() || srvEvalAuth().name !== auth.name) return;
+    csEval = { who: auth.name, form: r.form ? r.form.form : null, publishedAt: r.form ? r.form.publishedAt : null, mine: r.mine || null };
+  }catch(e){ csEval = { who: auth.name, error: e.message }; }
+  csRenderBar();
+}
+let csSign = null;   // 서명 패드 상태
+async function csOpenEvaluator(){
+  if(!srvEvalAuth()){ alert('먼저 위원명과 접속코드로 로그인하세요.'); return; }
+  await csRefreshMine();
+  const e = csEval || {};
+  if(e.error){ alert(e.error); return; }
+  if(!e.form){ alert('담당자가 아직 "평가 보안 및 개인정보 수집동의서" 서식을 배포하지 않았습니다.'); return; }
+  const data = Object.assign({ name: srvEvalAuth().name }, e.mine || {});
+  const note = e.mine
+    ? `<span class="cs-done">✅ ${csFmtTime(e.mine.submittedAt)}에 제출했습니다.</span> 고칠 내용이 있으면 고친 뒤 다시 제출하세요(주민등록번호는 가려 두었습니다 — 그대로 두면 제출한 값이 유지됩니다).`
+    : '노란 칸에 직접 입력하고 "위 사항에 동의합니다" 칸을 눌러 체크한 뒤 제출하세요. <b>E-MAIL 외 모든 칸은 필수</b>입니다.';
+  csOpenModal('평가 보안 및 개인정보 수집동의서 작성',
+    `<p class="hint" style="margin:0 0 10px;">${note}</p>
+     <div class="cs-paper">${csSheetHTML(e.form, data, 'edit')}</div>
+     <div class="cs-signbox">✍ 서명(선택): 아래 칸에 마우스나 손가락으로 서명하면 "(서명)" 자리에 들어갑니다. <button type="button" class="secondary small" onclick="csSignClear()">지우기</button>
+       <canvas id="cs_signpad" width="320" height="96"></canvas>
+       <span class="muted" id="cs_signState">${e.mine && e.mine.sign ? '제출한 서명이 있습니다(새로 그리면 바뀝니다).' : ''}</span></div>`,
+    `<span class="muted" id="csSubmitMsg"></span><button type="button" class="secondary" onclick="csClose()">닫기</button><button type="button" id="csSubmitBtn" onclick="csSubmit()">제출</button>`);
+  const rrn = document.getElementById('cs_rrn');
+  rrn.addEventListener('input', () => {
+    if(/\*/.test(rrn.value)) return;
+    const n = rrn.value.replace(/\D/g, '').slice(0, 13);
+    rrn.value = n.length > 6 ? n.slice(0, 6) + '-' + n.slice(6) : n;
+  });
+  rrn.addEventListener('focus', () => { if(/\*/.test(rrn.value)) rrn.select(); });
+  csSignInit(e.mine && e.mine.sign);
+}
+function csSignInit(existing){
+  const cv = document.getElementById('cs_signpad');
+  csSign = { drawn: false, cleared: false, existing: existing || '' };
+  if(!cv || !cv.getContext) return;
+  const ctx = cv.getContext('2d');
+  ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  let down = false;
+  const pt = ev => { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) * cv.width / r.width, (ev.clientY - r.top) * cv.height / r.height]; };
+  cv.addEventListener('pointerdown', ev => { down = true; try{ cv.setPointerCapture(ev.pointerId); }catch(x){} const [x, y] = pt(ev); ctx.beginPath(); ctx.moveTo(x, y); ev.preventDefault(); });
+  cv.addEventListener('pointermove', ev => { if(!down) return; const [x, y] = pt(ev); ctx.lineTo(x, y); ctx.stroke(); csSign.drawn = true; ev.preventDefault(); });
+  const up = () => { down = false; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointerleave', up); cv.addEventListener('pointercancel', up);
+}
+function csSignClear(){
+  const cv = document.getElementById('cs_signpad');
+  if(cv && cv.getContext) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  if(csSign){ csSign.drawn = false; csSign.cleared = true; csSign.existing = ''; }
+  const s = document.getElementById('cs_signState'); if(s) s.textContent = '';
+}
+function csCollect(){
+  const v = id => { const el = document.getElementById('cs_' + id); return el ? el.value.trim() : ''; };
+  const c = { agree: !!(document.getElementById('cs_agree') || {}).checked, date: csToday() };
+  ['name', 'rrn', 'org', 'position', 'phone', 'email', 'addr', 'bank', 'account'].forEach(k => { c[k] = v(k); });
+  let sign = '';
+  if(csSign && csSign.drawn){ try{ sign = document.getElementById('cs_signpad').toDataURL('image/png'); }catch(e){} }
+  else if(csSign && csSign.existing) sign = csSign.existing;
+  c.sign = sign;
+  return c;
+}
+async function csSubmit(){
+  const auth = srvEvalAuth();
+  if(!auth){ alert('로그인이 끝났습니다. 다시 로그인한 뒤 제출하세요.'); return; }
+  const c = csCollect();
+  const miss = [['name','성명'],['rrn','주민등록번호'],['org','소속'],['position','직위(책)'],['phone','연락처'],['addr','자택주소'],['bank','은행명'],['account','계좌번호']].filter(([k]) => !c[k]).map(([, l]) => l);
+  if(!c.agree){ alert('"위 사항에 동의합니다" 칸을 눌러 체크해 주세요.'); return; }
+  if(miss.length){ alert('다음 항목을 입력해 주세요: ' + miss.join(', ')); return; }
+  const masked = csEval && csEval.mine && csEval.mine.rrnMasked;
+  if(!(masked && c.rrn === masked) && !/^\d{6}-?\d{7}$/.test(c.rrn)){ alert('주민등록번호를 13자리 숫자로 입력해 주세요. (예: 000000-0000000)'); return; }
+  if(c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)){ alert('E-MAIL 형식이 올바르지 않습니다.'); return; }
+  if(masked && c.rrn === masked) c.rrn = '';   // 가린 값 그대로 → 서버에 저장된 값 유지
+  const btn = document.getElementById('csSubmitBtn');
+  if(btn){ btn.disabled = true; btn.textContent = '제출 중…'; }
+  try{
+    await srvCall('submitConsent', Object.assign({ consent: c }, auth));
+    await csRefreshMine();
+    csClose();
+    alert('평가 보안 및 개인정보 수집동의서를 제출했습니다.');
+  }catch(e){
+    alert(e.message);
+    if(btn){ btn.disabled = false; btn.textContent = '제출'; }
+  }
+}
+
+/* ---------- 담당자: 서식 편집·배포, 제출현황, 일괄 출력 ---------- */
+let csAdmin = null;   // { form:{publishedAt, form}, consents:[...] } — 메모리에만
+function csDraft(){
+  try{ const v = JSON.parse(localStorage.getItem(CS_DRAFT_KEY) || 'null'); if(v && typeof v === 'object') return Object.assign({}, CS_DEFAULT, v); }catch(e){}
+  if(csAdmin && csAdmin.form && csAdmin.form.form) return Object.assign({}, CS_DEFAULT, csAdmin.form.form);
+  return Object.assign({}, CS_DEFAULT);
+}
+function csSaveDraft(f){ try{ localStorage.setItem(CS_DRAFT_KEY, JSON.stringify(f)); }catch(e){} csRenderFormInfo(); }
+function csSameForm(a, b){ return CS_FIELDS.every(([k]) => String((a || {})[k] || '') === String((b || {})[k] || '')); }
+function csRenderFormInfo(){
+  const el = document.getElementById('csFormInfo');
+  if(!el) return;
+  const pub = csAdmin && csAdmin.form;
+  if(!csAdmin){ el.textContent = ''; return; }
+  if(!pub){ el.innerHTML = '<span class="final-warn">아직 배포하지 않았습니다 — 위원 화면에 서식이 보이지 않습니다.</span>'; return; }
+  const diff = !csSameForm(csDraft(), pub.form);
+  el.innerHTML = `배포됨 ${csFmtTime(pub.publishedAt)}` + (diff ? ' · <span class="final-warn">편집한 내용이 아직 배포되지 않았습니다</span>' : '');
+}
+function csOpenEditor(){
+  const f = csDraft();
+  const fields = CS_FIELDS.map(([k, label, type]) => `<label for="csf_${k}">${label}</label>` + (type === 'area'
+    ? `<textarea id="csf_${k}" data-k="${k}">${escapeHtml(f[k] || '')}</textarea>`
+    : `<input type="text" id="csf_${k}" data-k="${k}" value="${escapeHtml(f[k] || '')}">`)).join('');
+  csOpenModal('평가 보안 및 개인정보 수집동의서 — 서식 편집',
+    `<p class="hint" style="margin:0 0 10px;">왼쪽 문구를 고치면 오른쪽 미리보기에 바로 나타납니다(이 PC에 자동 저장). 다 고친 뒤 <b>"서식 배포"</b>를 눌러야 위원 화면에 반영됩니다. 성명·주민등록번호 등 아래 표는 위원이 직접 입력합니다.</p>
+     <div class="cs-editor"><div class="fields">${fields}</div><div class="cs-paper" id="csPreview">${csSheetHTML(f, {}, 'view')}</div></div>`,
+    `<button type="button" class="secondary" onclick="csResetDraft()">기본 서식으로 되돌리기</button><button type="button" class="secondary" onclick="csClose()">닫기</button><button type="button" onclick="csPublish()">서식 배포</button>`);
+  document.querySelectorAll('#csModalBody [data-k]').forEach(el => el.addEventListener('input', () => {
+    const cur = csDraft(); cur[el.dataset.k] = el.value; csSaveDraft(cur);
+    document.getElementById('csPreview').innerHTML = csSheetHTML(cur, {}, 'view');
+  }));
+}
+function csResetDraft(){
+  if(!confirm('편집한 문구를 지우고 기본 서식(양식 원문)으로 되돌릴까요?')) return;
+  csSaveDraft(Object.assign({}, CS_DEFAULT));
+  csOpenEditor();
+}
+async function csPublish(){
+  if(!srvIsAdmin()){ alert('관리자 로그인이 필요합니다.'); return; }
+  const f = csDraft();
+  if(!String(f.title || '').trim()){ alert('서식 제목을 입력하세요.'); return; }
+  if(!confirm('이 서식을 위원 화면에 배포할까요?\n이미 제출한 위원의 서류는 그대로 두고, 출력할 때는 새 서식 문구로 나옵니다.')) return;
+  try{
+    const form = {}; CS_FIELDS.forEach(([k]) => { form[k] = String(f[k] || ''); });
+    const r = await srvCall('adminSetConsentForm', { adminPw: srvAdminPw(), form });
+    csAdmin = csAdmin || { consents: [] };
+    csAdmin.form = { publishedAt: r.publishedAt, form };
+    csRenderFormInfo();
+    alert('서식을 배포했습니다. 위원 화면의 "평가 보안 및 개인정보 수집동의서 작성" 버튼에서 보입니다.');
+  }catch(e){ alert(e.message); }
+}
+async function csLoadStatus(quiet){
+  if(!srvIsAdmin()) return;
+  const info = document.getElementById('csStatusInfo');
+  try{
+    const r = await srvCall('adminGetConsents', { adminPw: srvAdminPw() });
+    csAdmin = { form: r.form || null, consents: r.consents || [] };
+    if(info) info.textContent = '';
+  }catch(e){
+    if(info) info.textContent = '⚠ ' + e.message;
+    if(!quiet) alert(e.message);
+    return;
+  }
+  csRenderStatus(); csRenderFormInfo();
+}
+function csRenderStatus(){
+  const tb = document.getElementById('csStatusTbody');
+  if(!tb) return;
+  const list = (csAdmin && csAdmin.consents) || [];
+  const info = document.getElementById('csStatusInfo');
+  const n = list.filter(x => x.consent).length;
+  if(info) info.innerHTML = list.length ? `제출 <b>${n}</b> / ${list.length}명` : '';
+  if(!list.length){ tb.innerHTML = '<tr><td colspan="8" class="empty">등록된 위원이 없습니다.</td></tr>'; return; }
+  const order = list.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.name.localeCompare(b.name, 'ko'));
+  tb.innerHTML = order.map(x => {
+    const c = x.consent;
+    return `<tr><td>${escapeHtml(x.name)}</td><td>${escapeHtml(fmtMD(x.date) || '-')}</td>
+      <td>${c ? '<span class="final-pass">제출</span>' : '<span class="final-fail">미제출</span>'}</td>
+      <td>${c ? escapeHtml(csFmtTime(c.submittedAt)) : '-'}</td>
+      <td class="left">${c ? escapeHtml([c.org, c.position].filter(Boolean).join(' / ')) : '-'}</td>
+      <td>${c ? escapeHtml(c.phone || '') : '-'}</td>
+      <td>${c ? escapeHtml(csMaskRrn(c.rrn)) : '-'}</td>
+      <td>${c ? `<button type="button" class="secondary small" onclick="csPrintAll(['${x.evaluatorId}'])">출력</button>
+        <button type="button" class="danger small" onclick="csDelete('${x.evaluatorId}')">삭제</button>` : '-'}</td></tr>`;
+  }).join('');
+}
+async function csDelete(id){
+  const x = ((csAdmin && csAdmin.consents) || []).find(c => c.evaluatorId === id);
+  if(!x || !confirm(`"${x.name}" 위원이 제출한 동의서를 삭제할까요?\n위원은 다시 작성해 제출해야 합니다.`)) return;
+  try{ await srvCall('adminDeleteConsent', { adminPw: srvAdminPw(), evaluatorId: id }); await csLoadStatus(); }
+  catch(e){ alert(e.message); }
+}
+async function csPrintAll(ids){
+  if(!srvIsAdmin()){ alert('관리자 로그인이 필요합니다.'); return; }
+  await csLoadStatus(true);
+  const list = ((csAdmin && csAdmin.consents) || []).filter(x => x.consent && (!ids || ids.includes(x.evaluatorId)))
+    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.name.localeCompare(b.name, 'ko'));
+  if(!list.length){ alert('출력할 제출 서류가 없습니다.'); return; }
+  const form = csAdmin.form ? csAdmin.form.form : CS_DEFAULT;
+  const win = window.open('', '_blank');
+  if(!win){ alert('팝업이 차단되었습니다. 브라우저의 팝업 차단을 해제해주세요.'); return; }
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>평가 보안 및 개인정보 수집동의서 (${list.length}명)</title>
+  <style>${CS_CSS}
+    @page{size:A4;margin:12mm;}
+    body{margin:0;background:#fff;}
+    .cs-sheet{padding:4mm 0;page-break-after:always;break-after:page;}
+    .cs-sheet + .cs-sheet{page-break-before:always;break-before:page;}
+    .cs-sheet:last-child{page-break-after:auto;break-after:auto;}
+    .toolbar{padding:10px 24px;background:#eef2f7;font-family:"Malgun Gothic",sans-serif;}
+    @media print{ .toolbar{display:none;} }
+  </style></head><body>
+  <div class="toolbar"><button onclick="window.print()">인쇄 / PDF로 저장</button> 개인정보가 들어 있습니다. 출력물·PDF는 보관 규정에 따라 관리하세요.</div>
+  ${list.map(x => `<div class="cs-sheet">${csSheetHTML(form, x.consent, 'view')}</div>`).join('')}
+  </body></html>`);
+  win.document.close();
+}
+
 
 async function srvPublish(){
   const list = DB.applicants.filter(a => !a._srv && applicantExamType(a) === currentExamType);
-  if(!list.length){ alert(`배포할 ${EXAM_LABEL[currentExamType]} 신청자가 없습니다. 먼저 "① 접수리스트 등록"에 등록하세요.`); return; }
+  if(!list.length){ alert(`배포할 ${EXAM_LABEL[currentExamType]} 신청자가 없습니다. 먼저 "① 심사대상 리스트 등록"에 등록하세요.`); return; }
   let extra = '';
   if(currentExamType === '승급'){
     const ok = list.filter(a => (promoResult(a) || {}).result === '적합').length;
@@ -6714,6 +7112,7 @@ function srvApplyUI(){
     document.querySelector('.hero-sub').innerHTML = '담당자에게 받은 위원명과<br>접속코드로 로그인하세요.';
   }
   srvRenderStatus();
+  csApplyUI();
 }
 
 if(srvOn()){
