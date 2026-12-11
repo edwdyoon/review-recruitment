@@ -4609,13 +4609,14 @@ function printAggTable(){
     : `『${rpSpaceName()}』 ${EXAM_LABEL[currentExamType]} ${roundSel.options[roundSel.selectedIndex].text}`;
   if(sheetTitleEl) sheetTitleEl.remove();
   const hintEl = currentExamType === '신규' ? $id('aggHintNew') : $id('aggHintRP');
-  rpOpenPrintWindow(title, `<div class="sheet agg">
+  // 세로(A4) 출력 — 열이 많아도 한 장 폭에 들어가도록 좁은 글씨(narrow)로
+  rpOpenPrintWindow(title, `<div class="sheet agg narrow">
     <h2>${escapeHtml(title)}</h2>
     <p class="meta">출력일 : ${todayStr()} &nbsp;|&nbsp; 트랙 : ${escapeHtml(trackSel.options[trackSel.selectedIndex].text)}</p>
     ${clone.innerHTML}
     <p class="hint">${hintEl ? hintEl.innerHTML : ''}</p>
     <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
-  </div>`, true);
+  </div>`, false);
 }
 
 /* ---- 심사 분류별 화면 전환 ---- */
@@ -5644,15 +5645,15 @@ function printNewPdfList(){
   const list = newPdfSorted();
   if(!list.length){ alert('출력할 기업이 없습니다. "등록" 칸을 체크하세요.'); return; }
   const head = ['연번', '접수번호', '트랙', '신청공간', '기업명', '대표자', '창업아이템명', '창업구분', '연락처', '이메일', '가점 체크', '신청일'];
-  rpOpenPrintWindow('신규 신청 접수리스트', `<div class="sheet agg">
+  rpOpenPrintWindow('신규 신청 접수리스트', `<div class="sheet agg narrow">
     <h2>『${escapeHtml(rpSpaceName())}』 입주기업 신규 신청 접수리스트</h2>
     <p class="meta">접수 ${list.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
     <table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead>
     <tbody>${list.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.no || '')}</td><td>${escapeHtml(r.track || '')}</td><td>${escapeHtml(r.room || '')}</td>
-      <td class="left">${escapeHtml(r.company || '')}</td><td>${escapeHtml(r.ceo || '')}</td><td class="left">${escapeHtml(r.item || '')}</td><td>${escapeHtml(r.startType || '')}</td>
-      <td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(r.email || '')}</td><td class="left">${escapeHtml(r.bonusText || '')}</td><td>${escapeHtml(r.applyDate || '')}</td></tr>`).join('')}</tbody></table>
+      <td class="left">${escapeHtml(r.company || '')}</td><td class="nw">${escapeHtml(r.ceo || '')}</td><td class="left">${escapeHtml(r.item || '')}</td><td>${escapeHtml(r.startType || '')}</td>
+      <td class="nw">${escapeHtml(r.phone || '')}</td><td class="em">${escapeHtml(r.email || '')}</td><td class="left">${escapeHtml(r.bonusText || '')}</td><td class="nw">${escapeHtml(r.applyDate || '')}</td></tr>`).join('')}</tbody></table>
     <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
-  </div>`, true);
+  </div>`, false);   // 세로(A4) 출력
 }
 function exportNewPdfList(){
   const list = newPdfSorted();
@@ -5784,7 +5785,7 @@ function printIntakeRecs(list, opt){
   const section = exam => {
     const rs = list.filter(r => r.exam === exam);
     if(!rs.length) return '';
-    return `<div class="sheet agg${opt.target ? ' narrow' : ''}">
+    return `<div class="sheet agg narrow">
       <h2>『${escapeHtml(rpSpaceName())}』 입주기업 ${exam} ${what}</h2>
       <p class="meta">${opt.target ? '대상' : '접수'} ${rs.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
       <table><thead><tr><th>연번</th><th>입주형태</th>${exam === '승급' ? '<th>신청 트랙</th>' : ''}<th>호실</th><th>기업명</th><th>대표자</th><th>사업자등록번호</th><th>주 생산품</th><th>연락처</th><th>이메일(대표자)</th><th>현재 입주기간</th><th>${exam === '승급' ? '(승급) 입주 희망 기간' : '입주 연장 희망 기간'}</th><th>신청일</th></tr></thead>
@@ -5795,7 +5796,7 @@ function printIntakeRecs(list, opt){
     </div>`;
   };
   const exams = ['연장', '승급'].filter(x => list.some(r => r.exam === x));
-  rpOpenPrintWindow(`${exams.join('·')} ${what}`, section('연장') + section('승급'), !opt.target);
+  rpOpenPrintWindow(`${exams.join('·')} ${what}`, section('연장') + section('승급'), false);   // 접수리스트·심사대상 리스트 모두 세로(A4) 출력
 }
 function exportPdfIntakeList(){
   if(pdfNewMode()) return exportNewPdfList();
@@ -6021,7 +6022,7 @@ function tcPrint(){
     <table><thead><tr><th>연번</th><th>구분</th><th>기업명</th><th>대표자</th><th>입주호실</th><th>협약기간</th><th>제출 여부</th></tr></thead>
     <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.track || '')}</td><td class="left">${escapeHtml(r.company)}</td><td>${escapeHtml(r.ceo || '')}</td><td>${escapeHtml(r.room || '')}</td><td>${escapeHtml(r.period || '')}</td><td>${r.status === 'none' ? '<b>미제출</b>' : escapeHtml(tcStatusText(r, other))}</td></tr>`).join('')}</tbody></table>
     <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
-  </div>`, true);
+  </div>`, false);   // 세로(A4) 출력
 }
 (function tcInitDrop(){
   const dz = $id('tcDropZone'), fi = $id('tcFileInput');
