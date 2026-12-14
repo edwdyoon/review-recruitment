@@ -542,14 +542,14 @@
     </div>
 
     <h3>5. 서명 관리</h3>
-    <p class="hint">담당자 서명 이미지를 등록하고 <b>"적용"을 체크</b>하면 연장·승급 평가표 하단 서명란(<b>1차 평가자(담당매니저)·평가위원(담당)·평가위원(총괄)</b>)에 자동으로 들어갑니다(화면·출력 모두). 같은 서명 위치에 여러 명을 체크하면 평가표에 적힌 이름과 같은 사람의 서명이 들어가고, 같은 이름이 없으면 위쪽에 있는 체크한 서명이 들어갑니다. 위원회 위원(2차) 서명란에는 넣지 않습니다. 서명 이미지는 <b>이 PC의 브라우저에만</b> 저장되며 서버로 보내지 않습니다. 흰 종이에 쓴 서명을 찍은 사진·스캔도 흰 바탕을 자동으로 투명하게 바꿉니다.</p>
+    <p class="hint">담당자 서명 이미지를 등록하고 <b>"적용"을 체크</b>하면 연장·승급 평가표 하단 서명란(<b>1차 평가자(담당매니저)·평가위원(담당)·평가위원(총괄)</b>)에 자동으로 들어갑니다(화면·출력 모두). 같은 서명 위치에 여러 명을 체크하면 평가표에 적힌 이름과 같은 사람의 서명이 들어가고, 같은 이름이 없으면 위쪽에 있는 체크한 서명이 들어갑니다. <b>평가위원(위원회)</b> 위치로 등록한 서명은 이름이 같은 위원의 평가표(신규·연장·승급 위원별 평가표와 출력 표지의 서명칸)에만 들어갑니다 — 위원 이름이 평가표의 위원명과 같아야 하며, 다른 위원에게 대신 들어가지 않습니다. 여러 위원 서명 파일을 "위원이름.png"로 저장해 서명 위치를 "평가위원(위원회)"로 고른 뒤 한꺼번에 끌어다 놓으면 이름으로 바로 등록됩니다. 서명 이미지는 <b>이 PC의 브라우저에만</b> 저장되며 서버로 보내지 않습니다. 흰 종이에 쓴 서명을 찍은 사진·스캔도 흰 바탕을 자동으로 투명하게 바꿉니다.</p>
     <div class="dropzone" id="sigDropZone" style="margin-bottom:8px;">
       <p>✍ 서명 이미지 파일을 여기로 끌어다 놓으세요 <span class="muted">(PNG·JPG — 파일 이름이 담당자 이름이면 이름 칸에 자동으로 들어감)</span></p>
       <div id="sigDropInfo" class="muted"></div>
     </div>
     <div class="srv-row">
-      <input type="text" id="sigName" placeholder="담당자 이름" style="max-width:150px;">
-      <select id="sigRole" style="width:auto;"><option value="staff">담당(담당매니저)</option><option value="chief">총괄</option></select>
+      <input type="text" id="sigName" placeholder="이름(담당자·위원)" style="max-width:150px;">
+      <select id="sigRole" style="width:auto;"><option value="staff">담당(담당매니저)</option><option value="chief">총괄</option><option value="committee">평가위원(위원회)</option></select>
       <input type="file" id="sigFile" accept="image/png,image/jpeg,image/gif,image/webp" style="max-width:260px;">
       <button type="button" class="secondary" onclick="sigAdd()">서명 등록</button>
     </div>
@@ -2583,14 +2583,14 @@ function buildEvalSheetHTML(applicant, evaluation, round){
     </table>
     ${bonusHtml}
     <div class="opinion"><b>□ 종합의견</b><p>${escapeHtml(evaluation.opinion||'')}</p></div>
-    <div class="sign">평가일 : ${escapeHtml(evaluation.date||'')} &nbsp;&nbsp;&nbsp; 평가위원 : ${escapeHtml(evaluation.evaluator||'')}</div>
+    <div class="sign">평가일 : ${escapeHtml(evaluation.date||'')} &nbsp;&nbsp;&nbsp; 평가위원 : ${escapeHtml(evaluation.evaluator||'')}${sigImgWrap(evaluation.evaluator)}</div>
   </div>`;
 }
 
 function buildCoverPageHTML(round, applicants, byEvaluator){
   const evaluatorNames = Object.keys(byEvaluator).sort((a,b)=>a.localeCompare(b,'ko'));
   const evalRows = evaluatorNames.map((name, idx)=>
-    `<tr><td>${idx+1}</td><td class="left">${escapeHtml(name)}</td><td>${byEvaluator[name].length}건</td><td class="sign-cell"></td></tr>`
+    `<tr><td>${idx+1}</td><td class="left">${escapeHtml(name)}</td><td>${byEvaluator[name].length}건</td><td class="sign-cell">${(sg => sg ? `<img src="${sg.img}" alt="서명" style="height:34px;max-width:120px;">` : '')(sigPick('committee', name))}</td></tr>`
   ).join('');
   const sortedApplicants = sortByTrackOrder(applicants);
   const companyRows = sortedApplicants.map((a, idx)=>
@@ -4054,6 +4054,11 @@ const RP_BASE_PRINT_CSS = `
 function rpInfoTable(a){
   return `<table class="info"><tr><td class="lbl">기업명</td><td>${escapeHtml(a.company)}</td><td class="lbl">대표명</td><td>${escapeHtml(a.ceo)}</td></tr></table>`;
 }
+// 위원회 위원 서명(서명 관리에서 '평가위원(위원회)'로 등록·체크, 이름이 같을 때만) — 없으면 빈 문자열
+function sigImgWrap(name){
+  const sg = sigPick('committee', name);
+  return sg ? ` <span class="sigwrap">(서명)<img src="${sg.img}" alt="서명"></span>` : '';
+}
 // role: 'staff'(담당매니저·평가위원(담당)) / 'chief'(평가위원(총괄)) — 서명 관리에서 체크한 서명 이미지를 "(서명)" 위에 얹음
 function rpSign(label, name, role){
   const sg = role ? sigPick(role, name) : null;
@@ -4063,7 +4068,7 @@ function rpSign(label, name, role){
 
 /* ---- 서명 관리(관리자): 담당자 서명 이미지를 이 PC 브라우저에 저장 ---- */
 const SIG_KEY = 'gbsa_signatures_v1';
-const SIG_ROLE = { staff:'담당(담당매니저)', chief:'총괄' };
+const SIG_ROLE = { staff:'담당(담당매니저)', chief:'총괄', committee:'평가위원(위원회)' };
 function sigList(){ try{ const v = JSON.parse(localStorage.getItem(SIG_KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
 function sigSave(list){
   try{ localStorage.setItem(SIG_KEY, JSON.stringify(list)); return true; }
@@ -4076,6 +4081,7 @@ function sigPick(role, name){
   if(!on.length) return null;
   const key = v => String(v || '').replace(/\s/g, '');
   const k = key(name);
+  if(role === 'committee') return (k && on.find(s => s.role === 'committee' && key(s.name) === k)) || null;
   return on.find(s => s.role === role && k && key(s.name) === k)
       || on.find(s => k && key(s.name) === k)
       || on.find(s => s.role === role) || null;
@@ -4103,14 +4109,14 @@ function sigProcessImage(file){
 }
 function sigAddData(name, role, img){
   const list = sigList();
-  const on = !list.some(s => s.on && s.role === role);   // 그 역할의 첫 서명은 바로 적용
+  const on = role === 'committee' || !list.some(s => s.on && s.role === role);   // 그 역할의 첫 서명은 바로 적용(위원회 위원은 사람마다 따로라 항상 적용)
   list.push({ id: 'sg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, role, img, on });
   if(sigSave(list)) sigRender();
 }
 let sigPendingFile = null;   // 끌어다 놓은 서명 이미지(등록 버튼을 누르기 전)
 async function sigAdd(){
   const name = $id('sigName').value.trim(), role = $id('sigRole').value, f = sigPendingFile || $id('sigFile').files[0];
-  if(!name){ alert('서명할 담당자 이름을 입력하세요.'); $id('sigName').focus(); return; }
+  if(!name){ alert('서명할 사람(담당자·위원) 이름을 입력하세요.'); $id('sigName').focus(); return; }
   if(!f){ alert('서명 이미지 파일(PNG·JPG)을 선택하거나 위 칸에 끌어다 놓으세요.'); return; }
   try{ sigAddData(name, role, await sigProcessImage(f)); $id('sigName').value = ''; $id('sigFile').value = ''; sigSetPending(null); }
   catch(e){ alert(e.message); }
@@ -4239,7 +4245,7 @@ function buildRenewSheetHTML(a, ev){
       <tr class="subtot"><td colspan="7">2차 평가 소계 (B)</td><td>${B}</td></tr>
       <tr class="total big"><td colspan="7">합 계 (A+B)</td><td>${A != null ? round2dp(A + B) : '(1차 미입력)'}</td></tr></tbody></table>
     <div class="opinion"><b>□ 종합의견</b><p>${escapeHtml(ev.opinion || '')}</p></div>
-    <div class="signrow"><span>평 가 일 : ${fmtDateKo(ev.date)}</span>${rpSign('평가위원', ev.evaluator)}</div>
+    <div class="signrow"><span>평 가 일 : ${fmtDateKo(ev.date)}</span>${rpSign('평가위원', ev.evaluator, 'committee')}</div>
   </div>`;
 }
 function buildPromoSheetHTML(a, ev){
@@ -4251,7 +4257,7 @@ function buildPromoSheetHTML(a, ev){
     <table class="main"><thead>${level2Head()}</thead><tbody>${level2Rows(rubric, ev)}
       <tr class="total"><td colspan="7">합 계</td><td>${groupTotalA(ev, rubric)}</td></tr></tbody></table>
     <div class="opinion"><b>□ 종합의견</b><p>${escapeHtml(ev.opinion || '')}</p></div>
-    <div class="signrow"><span>평 가 일 : ${fmtDateKo(ev.date)}</span>${rpSign('평가위원', ev.evaluator)}</div>
+    <div class="signrow"><span>평 가 일 : ${fmtDateKo(ev.date)}</span>${rpSign('평가위원', ev.evaluator, 'committee')}</div>
   </div>`;
 }
 function buildRenewStage1SheetHTML(a){
