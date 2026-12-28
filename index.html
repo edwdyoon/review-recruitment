@@ -638,7 +638,8 @@
     <div class="dropzone" id="dropZone">
       <p>📂 접수리스트 엑셀 파일(.xlsx)을 여기로 끌어다 놓으면 자동으로 일괄 등록됩니다</p>
       <p class="muted">또는 <button type="button" class="secondary small" id="browseBtn">파일 선택</button> · "신청구분"(트랙)·"기업명" 열이 있는 접수현황 엑셀 서식 기준</p>
-      <input type="file" id="fileInput" accept=".xlsx" style="display:none;">
+      <p class="muted" id="supHint" style="display:none;">신규: 지원사업 신청 시스템에서 내려받은 <b>"신청자(지원사업)" 엑셀(.xls)</b>도 고치지 않고 그대로 넣을 수 있습니다. 읽은 내용을 표에서 확인하고 트랙을 지정한 뒤 등록합니다.</p>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none;">
       <div id="importLog" class="muted"></div>
     </div>
 
@@ -1656,18 +1657,143 @@ function importApplicantsFromRows(rows){
   return {added, skippedDup, skippedTrack};
 }
 
+/* ---- 구형 엑셀(.xls, BIFF8) 읽기 — 복합 문서는 한글(.hwp)용 hwpCfb로 풂. 첫 번째 워크시트를 parseXlsxWorkbook과 같은 모양으로 돌려줌 ---- */
+function xlsIsBinary(buffer){ return buffer.byteLength > 512 && new DataView(buffer).getUint32(0, true) === 0xE011CFD0; }
+// 글자 하나 이상이 다음 CONTINUE 레코드로 넘어갈 수 있어(넘어가면 압축 여부 1바이트가 다시 나옴) 조각을 이어 읽음
+function xlsReader(segs){
+  let si = 0, p = 0;
+  const next = () => { while(si < segs.length && p >= segs[si].length){ si++; p = 0; } if(si >= segs.length) throw new Error('엑셀(.xls) 파일의 글자 정보가 손상되었습니다.'); };
+  const u8 = () => { next(); return segs[si][p++]; };
+  const u16 = () => { const a = u8(); return a | (u8() << 8); };
+  const u32 = () => { const a = u16(); return a + u16() * 65536; };
+  const skip = n => { while(n > 0){ next(); const k = Math.min(n, segs[si].length - p); p += k; n -= k; } };
+  const str = () => {
+    const cch = u16(); let fl = u8();
+    const runs = fl & 8 ? u16() : 0, ext = fl & 4 ? u32() : 0;
+    let s = '';
+    for(let i = 0; i < cch; i++){
+      if(p >= segs[si].length){ next(); fl = (fl & ~1) | (segs[si][p++] & 1); }
+      s += String.fromCharCode(fl & 1 ? u16() : u8());
+    }
+    skip(runs * 4 + ext);
+    return s;
+  };
+  return { u8, u16, u32, str };
+}
+function parseXlsWorkbook(buffer){
+  const cf = hwpCfb(buffer);
+  const d = cf.find(cf.root, 'Workbook');
+  if(!d) throw new Error('지원하지 않는 .xls 형식입니다. 엑셀에서 .xlsx로 다시 저장해 넣어주세요.');
+  const b = cf.read(d), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if(dv.getUint16(4, true) !== 0x0600) throw new Error('너무 오래된 .xls 형식입니다. 엑셀에서 .xlsx로 다시 저장해 넣어주세요.');
+  const rec = p => (p + 4 <= b.length ? { id: dv.getUint16(p, true), at: p + 4, len: dv.getUint16(p + 2, true) } : null);
+  const seg = r => b.subarray(r.at, r.at + r.len);
+  let sst = [], sheetPos = -1;
+  for(let p = 0, r; (r = rec(p)) && r.id !== 0x0A; p = r.at + r.len){
+    if(r.id === 0x2F) throw new Error('암호가 걸린 엑셀 파일입니다. 암호를 풀고 다시 저장해 넣어주세요.');
+    if(r.id === 0x85 && sheetPos < 0 && b[r.at + 5] === 0) sheetPos = dv.getUint32(r.at, true);   // 첫 번째 워크시트
+    if(r.id === 0xFC){
+      const segs = [seg(r)];
+      for(let c; (c = rec(r.at + r.len)) && c.id === 0x3C; r = c) segs.push(seg(c));
+      const rd = xlsReader(segs); rd.u32();
+      const n = rd.u32(); sst = [];
+      for(let i = 0; i < n; i++) sst.push(rd.str());
+    }
+  }
+  if(sheetPos < 0) throw new Error('워크시트를 찾을 수 없습니다.');
+  const rk = v => { let x; if(v & 2) x = v >> 2; else { const t = new DataView(new ArrayBuffer(8)); t.setInt32(4, v & ~3, true); x = t.getFloat64(0, true); } return String(v & 1 ? x / 100 : x); };
+  const byRow = {};
+  const put = (row, col, v) => { (byRow[row] = byRow[row] || {})[col] = v; };
+  let depth = 0, pending = null;   // pending: 결과가 글자인 수식(값은 다음 STRING 레코드)
+  for(let p = sheetPos, r; (r = rec(p)); p = r.at + r.len){
+    if(r.id === 0x809){ depth++; continue; }
+    if(r.id === 0x0A){ if(--depth <= 0) break; continue; }
+    if(depth !== 1) continue;   // 시트 안에 든 차트는 건너뜀
+    const a = r.at;
+    if(r.id === 0x207 && pending){ put(pending[0], pending[1], xlsReader([seg(r)]).str()); pending = null; continue; }
+    if(![0xFD, 0x203, 0x27E, 0xBD, 0x204, 0x06].includes(r.id)) continue;
+    const row = dv.getUint16(a, true), col = dv.getUint16(a + 2, true);
+    if(r.id === 0xFD) put(row, col, sst[dv.getUint32(a + 6, true)] || '');
+    else if(r.id === 0x203) put(row, col, String(dv.getFloat64(a + 6, true)));
+    else if(r.id === 0x27E) put(row, col, rk(dv.getInt32(a + 6, true)));
+    else if(r.id === 0xBD){ for(let i = 0; 4 + i * 6 + 6 <= r.len - 2; i++) put(row, col + i, rk(dv.getInt32(a + 6 + i * 6, true))); }
+    else if(r.id === 0x204) put(row, col, xlsReader([b.subarray(a + 6, a + r.len)]).str());
+    else if(dv.getUint16(a + 12, true) !== 0xFFFF) put(row, col, String(dv.getFloat64(a + 6, true)));
+    else if(b[a + 6] === 0) pending = [row, col];
+  }
+  return Object.keys(byRow).map(Number).sort((x, y) => x - y).map(k => byRow[k]);
+}
+
+/* ---- 신규: 지원사업 신청 시스템의 "신청자(지원사업)" 양식 → 신규 확인 표(#pdfResult) ----
+   트랙(세부모집분야)이 비어 있을 수 있고 신청공간·창업아이템 열이 없어, 바로 등록하지 않고 표에서 채운 뒤 등록.
+   생년월일·성별 등 심사에 쓰지 않는 개인정보는 가져오지 않음 */
+const SUP_HEADS = { no: '신청번호', kind: '회원구분', company: '회원명', applyDate: '접수일시', dupHist: '중복이력', status: '상태', phone: '연락처', startDate: '설립일', bizNo: '사업자번호',
+  addr: '주소', email: '이메일주소', ceo: '대표자', field: '업체분류', corpNo: '기업정보(법인등록번호(법인))', trackRaw: '세부모집분야' };
+function supHeaderIndex(rows){
+  return rows.findIndex(row => { const v = Object.keys(row).map(k => norm(row[k])); return v.includes(SUP_HEADS.no) && v.includes(SUP_HEADS.company); });
+}
+function supFindExisting(r){
+  const mine = DB.applicants.filter(a => !a._srv && applicantExamType(a) === '신규');
+  const same = a => pdfKey(a.company) === pdfKey(r.company) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, '');
+  return (r.no && mine.find(a => String(a.no) === r.no)) || mine.find(a => (!a.no || !r.no) && same(a));   // 신청번호가 다르면 동명이인일 수 있어 따로 등록
+}
+function supRecsFromRows(rows){
+  const hi = supHeaderIndex(rows), head = rows[hi], col = {};
+  Object.keys(SUP_HEADS).forEach(k => { col[k] = Object.keys(head).find(c => norm(head[c]) === SUP_HEADS[k]); });
+  const recs = [], seen = new Set();
+  let dup = 0;
+  rows.slice(hi + 1).forEach(row => {
+    const v = {};
+    Object.keys(col).forEach(k => { v[k] = col[k] === undefined ? '' : String(row[col[k]] ?? '').trim(); });
+    if(!v.company && !v.no) return;
+    if(v.no && seen.has(v.no)){ dup++; return; }
+    seen.add(v.no);
+    const personal = v.kind.includes('개인');
+    const r = { xls: true, personal, no: v.no, company: v.company, ceo: v.ceo || (personal ? v.company : ''), track: TRACK_ORDER.find(t => v.trackRaw.includes(t)) || '', trackRaw: v.trackRaw,
+      room: '', item: '', phone: v.phone, email: v.email, startType: '', startDate: v.startDate, bizNo: v.bizNo, corpNo: v.corpNo, addr: v.addr, field: v.field,
+      bonusText: '', bonusKeys: [], applyDate: v.applyDate.split(' ')[0], status: v.status, dupHist: v.dupHist, sel: !v.status || v.status === '신청완료' };
+    const ex = supFindExisting(r);
+    if(ex){   // 이미 등록한 신청자: 담당자가 채운 값을 보여 주고, 접수번호까지 있으면 다시 등록하지 않게 체크 해제
+      ['track', 'room', 'item', 'phone', 'email'].forEach(k => { if(ex[k]) r[k] = ex[k]; });
+      if(ex.no){ r.already = true; r.sel = false; }
+    }
+    r.warn = newWarnings(r);
+    recs.push(r);
+  });
+  return { recs, dup };
+}
+function supLoadRows(rows, fileName){
+  const { recs, dup } = supRecsFromRows(rows);
+  if(!recs.length) throw new Error('"신청자(지원사업)" 양식에 신청자가 없습니다.');
+  if(pdfState.recs.length && !confirm('위쪽 "심사대상 리스트 만들기" 표에 읽어 둔 내용이 있습니다.\n등록하지 않은 내용은 지워지고 이 엑셀 내용으로 바뀝니다. 계속할까요?')) return '가져오기를 취소했습니다.';
+  const already = recs.filter(r => r.already).length;
+  pdfState = { recs, files: [`${fileName} (신청자(지원사업) 양식 · 신청자 ${recs.length}명${already ? ` · 이미 등록됨 ${already}명` : ''}${dup ? ` · 신청번호 중복 ${dup}건 건너뜀` : ''})`], blank: [], mode: '신규', xls: true };
+  renderPdfResult();
+  $id('pdfResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return `"신청자(지원사업)" 양식에서 ${recs.length}명을 읽었습니다. 아직 등록 전입니다 — 위쪽 표에서 트랙을 지정하고 "체크한 기업을 접수리스트에 등록"을 누르세요.`;
+}
+function supBulkTrack(){
+  const t = $id('supTrack').value, list = pdfState.recs.filter(r => r.sel && ($id('supAll').checked || !r.track));
+  if(!t){ alert('지정할 트랙을 선택하세요.'); return; }
+  if(!list.length){ alert('트랙이 비어 있는 체크된 신청자가 없습니다.'); return; }
+  list.forEach(r => { r.track = t; r.warn = newWarnings(r); });
+  renderPdfResult();
+}
+
 async function handleImportFiles(fileList){
   const file = fileList && fileList[0];
   const logEl = document.getElementById('importLog');
   if(!file) return;
-  if(!/\.xlsx$/i.test(file.name)){
-    logEl.textContent = '.xlsx 파일만 지원합니다.';
+  const isNew = currentExamType === '신규';
+  if(!(isNew ? /\.xlsx?$/i : /\.xlsx$/i).test(file.name)){
+    logEl.textContent = isNew ? '엑셀(.xls·.xlsx) 파일만 지원합니다.' : '.xlsx 파일만 지원합니다.';
     return;
   }
   logEl.textContent = '읽는 중...';
   try{
     const buf = await file.arrayBuffer();
-    const rows = await parseXlsxWorkbook(buf);
+    const rows = xlsIsBinary(buf) ? parseXlsWorkbook(buf) : await parseXlsxWorkbook(buf);
+    if(isNew && supHeaderIndex(rows) >= 0){ logEl.textContent = supLoadRows(rows, file.name); return; }   // "신청자(지원사업)" 양식
     const result = importApplicantsFromRows(rows);
     logEl.textContent = `가져오기 완료 — 신규 등록 ${result.added}건 · 접수번호 중복 건너뜀 ${result.skippedDup}건 · 트랙 미인식 건너뜀 ${result.skippedTrack}건. 가점은 "가점해당사항" 텍스트로 자동 체크했으니 반드시 검토해주세요.`;
     renderApplicantTable();
@@ -1681,7 +1807,7 @@ async function handleImportFiles(fileList){
 
 const dropZoneEl = document.getElementById('dropZone');
 document.getElementById('browseBtn').addEventListener('click', ()=> document.getElementById('fileInput').click());
-document.getElementById('fileInput').addEventListener('change', e=> handleImportFiles(e.target.files));
+document.getElementById('fileInput').addEventListener('change', e=>{ handleImportFiles(e.target.files); e.target.value = ''; });   // 같은 파일을 다시 골라도 읽도록 비움
 ['dragenter','dragover'].forEach(evt=> dropZoneEl.addEventListener(evt, e=>{ e.preventDefault(); e.stopPropagation(); dropZoneEl.classList.add('dragover'); }));
 ['dragleave','drop'].forEach(evt=> dropZoneEl.addEventListener(evt, e=>{ e.preventDefault(); e.stopPropagation(); dropZoneEl.classList.remove('dragover'); }));
 dropZoneEl.addEventListener('drop', e=> handleImportFiles(e.dataTransfer.files));
@@ -4655,6 +4781,7 @@ function rpApplyVisibility(){
   $id('stage1Panel').style.display = (rp && (!srv || admin)) ? '' : 'none';
   $id("pdfIntakePanel").style.display = (!srv || admin) ? "" : "none";   // 신규·연장·승급 모두(관리자만)
   $id("pdfIntakeKind").textContent = rp ? "연장·승급 신청서 PDF·한글(.hwp·.hwpx) 파일" : "신규 입주신청서 PDF·한글 파일(제출서류 전체를 한 파일로 낸 것도 가능)";
+  $id('supHint').style.display = rp ? 'none' : '';
   $id('targetCheckPanel').style.display = (rp && (!srv || admin)) ? '' : 'none';
   try{ renderTargetCheck(); }catch(e){}
   try{ renderPdfResult(); }catch(e){}
@@ -5363,12 +5490,15 @@ function newWarnings(r){
   const w = [];
   if(!r.company) w.push('기업명');
   if(!r.ceo) w.push('대표자');
-  if(!r.track) w.push('트랙(입주유형 체크)');
+  if(!r.track) w.push(r.xls ? '트랙' + (r.trackRaw ? `(세부모집분야: ${r.trackRaw})` : '') : '트랙(입주유형 체크)');
   if(!r.room) w.push('신청공간');
   if(!r.item) w.push('창업아이템');
   if(!/^0\d{1,2}-\d{3,4}-\d{4}$/.test(r.phone || '')) w.push('연락처');
   if(!/^[\w.+\-]+@[\w\-]+(\.[\w\-]+)+$/.test(r.email || '')) w.push('이메일');
-  if(r.startType !== '예비창업자' && r.company && !/^\d{3}-\d{2}-\d{5}$/.test(r.bizNo || '')) w.push('사업자번호');
+  if(r.startType !== '예비창업자' && !r.personal && r.company && !/^\d{3}-\d{2}-\d{5}$/.test(r.bizNo || '')) w.push('사업자번호');
+  if(r.xls && r.already) w.unshift('이미 등록됨');
+  if(r.xls && r.status && r.status !== '신청완료') w.unshift('상태 ' + r.status);
+  if(r.xls && r.dupHist && r.dupHist !== '0') w.push('중복이력 ' + r.dupHist);
   if(r.companyFromName) w.push('기업명(예비창업자 — 성명으로 채움)');
   if(r.fromFileName) w.push('기업명(파일 이름으로 채움)');
   return w;
@@ -5622,10 +5752,14 @@ function renderNewPdfResult(box){
       <td><select data-pi="${i}" data-pk="track">${['', '틔움', '키움', '이룸'].map(o => `<option value="${o}" ${o === (r.track || '') ? 'selected' : ''}>${o || '-'}</option>`).join('')}</select></td>
       ${NEW_PDF_COLS.map(([k, , w]) => `<td><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w * 13}px;"${k === 'bonusText' ? ' readonly title="신청서에서 체크한 가점 — 등록 후 접수리스트의 \'수정\'에서 증빙 확인 후 조정"' : ''}></td>`).join('')}
       <td class="pdf-warn" id="pdfWarn_${i}">${newPdfWarnText(r)}</td></tr>`).join('');
-  box.innerHTML = `<div class="toolbar" style="margin-top:10px;"><h3 style="margin:0;">읽은 신규 입주신청서 ${R.length}건 <span class="muted">(틔움 ${cnt('틔움')} · 키움 ${cnt('키움')} · 이룸 ${cnt('이룸')}${R.some(r => !r.track) ? ` · 트랙 미확인 ${R.filter(r => !r.track).length}` : ''})</span></h3></div>
+  box.innerHTML = `<div class="toolbar" style="margin-top:10px;"><h3 style="margin:0;">읽은 신규 ${pdfState.xls ? '신청자' : '입주신청서'} ${R.length}건 <span class="muted">(틔움 ${cnt('틔움')} · 키움 ${cnt('키움')} · 이룸 ${cnt('이룸')}${R.some(r => !r.track) ? ` · 트랙 미확인 ${R.filter(r => !r.track).length}` : ''})</span></h3></div>
     <p class="muted" style="margin:4px 0;">${pdfState.files.map(escapeHtml).join('<br>')}</p>
     ${pdfState.blank.length ? `<p class="pdf-warn">⚠ 글자가 없는 쪽(스캔 이미지 등): ${escapeHtml(pdfState.blank.join(' / '))} — 신청서가 이 쪽에 있다면 "스캔 PDF는 모든 쪽을 글자 인식"을 체크하고 다시 넣거나, 아래 표에 직접 추가하세요.</p>` : ''}
-    <p class="hint">칸을 눌러 바로 고칠 수 있습니다. "확인" 표시는 읽지 못한 칸입니다. 트랙·신청공간은 신청서의 <b>입주유형 체크 칸</b>(1인석·2인석=틔움, 3·4인실=키움, 7~13평형=이룸)으로 정합니다. 가점은 신청자가 체크한 항목이며 등록할 때 가점 칸에 반영됩니다(증빙 확인 후 "수정"에서 조정). 접수번호는 파일 이름 앞 숫자(예: 22531_기업명.pdf)로 채우며, 없으면 직접 입력하세요.</p>
+    ${pdfState.xls ? `<p class="hint">"신청자(지원사업)" 엑셀에서 읽은 내용입니다. 칸을 눌러 바로 고칠 수 있습니다. <b>트랙은 꼭 지정</b>해야 등록됩니다. 신청공간·창업아이템·가점은 이 엑셀에 없으니 직접 입력하거나, 등록한 뒤 신청서 PDF·한글 파일을 넣어 채우세요(기업명·대표자가 같으면 합쳐짐). 개인 회원은 기업명·대표자를 회원명으로 채웠습니다.</p>
+    <div class="srv-row"><b style="font-size:13.5px;">체크한 신청자 트랙 일괄 지정</b>
+      <select id="supTrack" style="width:auto;"><option value="">선택</option>${TRACK_ORDER.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
+      <button type="button" class="secondary small" onclick="supBulkTrack()">적용</button>
+      <label class="muted" style="display:flex;align-items:center;gap:4px;margin:0;font-weight:normal;"><input type="checkbox" id="supAll" style="width:auto;margin:0;"> 이미 지정한 트랙도 바꾸기</label></div>` : `<p class="hint">칸을 눌러 바로 고칠 수 있습니다. "확인" 표시는 읽지 못한 칸입니다. 트랙·신청공간은 신청서의 <b>입주유형 체크 칸</b>(1인석·2인석=틔움, 3·4인실=키움, 7~13평형=이룸)으로 정합니다. 가점은 신청자가 체크한 항목이며 등록할 때 가점 칸에 반영됩니다(증빙 확인 후 "수정"에서 조정). 접수번호는 파일 이름 앞 숫자(예: 22531_기업명.pdf)로 채우며, 없으면 직접 입력하세요.</p>`}
     <div style="overflow-x:auto;"><table><thead><tr><th>등록</th><th>연번</th><th>트랙</th>${NEW_PDF_COLS.map(([, l]) => `<th>${l}</th>`).join('')}<th>확인</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="${NEW_PDF_COLS.length + 4}" class="empty">신규 입주신청서(【제2호 서식】) 서식을 찾지 못했습니다.</td></tr>`}</tbody></table></div>
     <div class="srv-row" style="margin-top:10px;">
@@ -5688,10 +5822,14 @@ function registerNewPdfIntake(){
     const bf = newBonusFor(r.track, r.bonusKeys);
     const apply = { bizNo: r.bizNo || '', corpNo: r.corpNo || '', addr: r.addr || '', tel: r.tel || '', startType: r.startType || '', startDate: r.startDate || '',
       field: r.field || '', product: r.product || '', bonusClaim: r.bonusText || '', applyDate: r.applyDate || '' };
-    const memo = ['신청서 가점 체크: ' + (r.bonusText || '없음')].concat(bf.notes).join(' / ');
-    const ex = DB.applicants.find(a => !a._srv && applicantExamType(a) === '신규' && pdfKey(a.company) === pdfKey(r.company) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, ''));
+    const memo = r.xls ? '' : ['신청서 가점 체크: ' + (r.bonusText || '없음')].concat(bf.notes).join(' / ');
+    const ex = r.xls ? supFindExisting(r) : DB.applicants.find(a => !a._srv && applicantExamType(a) === '신규' && pdfKey(a.company) === pdfKey(r.company) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, ''));
     const fields = { track: r.track, room: r.room || '', item: r.item || '', phone: r.phone || '', email: r.email || '', apply };
     if(r.no) fields.no = r.no;
+    if(ex){   // 새 자료에 없는 값(빈칸)으로 기존 내용을 지우지 않음
+      Object.keys(fields).forEach(k => { if(fields[k] === '') delete fields[k]; });
+      fields.apply = Object.assign({}, ex.apply, Object.fromEntries(Object.entries(apply).filter(([, v]) => v)));
+    }
     if(ex){
       // 이미 있는 기업: 담당자가 고친 가점·메모는 그대로 두고, 가점이 하나도 없을 때만 신청서 체크를 반영
       if(!Object.values(ex.bonus || {}).some(Boolean)) fields.bonus = bf.bonus;
@@ -5705,7 +5843,7 @@ function registerNewPdfIntake(){
   saveDB();
   renderApplicantTable();
   renderApplicantOptions();
-  $id('pdfMsg').innerHTML = `✅ 신규 ${list.length}건을 접수리스트에 반영했습니다(새로 등록 ${added}건, 기존 기업 갱신 ${updated}건). 가점은 신청서 체크 기준이니 증빙 확인 후 아래 목록의 "수정"에서 조정하세요.`;
+  $id('pdfMsg').innerHTML = `✅ 신규 ${list.length}건을 접수리스트에 반영했습니다(새로 등록 ${added}건, 기존 기업 갱신 ${updated}건). ${pdfState.xls ? '가점은 엑셀에 없으니 신청서 확인 후 아래 목록의 "수정"에서 입력하세요.' : '가점은 신청서 체크 기준이니 증빙 확인 후 아래 목록의 "수정"에서 조정하세요.'}`;
 }
 const PDF_COLS = [
   ['company', '기업명', 9], ['ceo', '대표자', 5], ['room', '호실', 6], ['item', '주 생산품', 9], ['bizNo', '사업자등록번호', 8],
