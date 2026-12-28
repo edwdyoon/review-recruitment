@@ -5425,7 +5425,7 @@ function pdfFileNameHint(recs, fileName){
    - 체크한 칸은 □ 대신 ■·☑·V 등으로 바뀐 표시로 판단(글자 인식 결과는 체크 표시를 못 읽을 수 있어 확인 표시)
    - 생년월일·성별·자택 주소는 읽지 않음(개인정보, 접수리스트에 필요 없음) */
 const NEW_MARK = /[■☑▣✔✓√●◼◆▶vVＶ◉◎ⓥ]/;
-const NEW_ROOMS = [['1인석', '틔움'], ['2인석', '틔움'], ['3인실', '키움'], ['4인실', '키움'], ['7평형', '이룸'], ['8평형', '이룸'], ['9평형', '이룸'], ['13평형', '이룸']];
+const NEW_ROOMS = [['1인석', '틔움'], ['2인석', '틔움'], ['1~2인석', '틔움'], ['2~3인석', '틔움'], ['3인실', '키움'], ['4인실', '키움'], ['6인실', '키움'], ['7평형', '이룸'], ['8평형', '이룸'], ['9평형', '이룸'], ['13평형', '이룸']];
 const NEW_FIELDS = ['반도체', '바이오', '미래차', '데이터', '네트워크', '인공지능', '혁신', '제조', '지식서비스'];
 const NEW_BONUS_OPTS = [['women_disabled', '여성기업'], ['ip', '지재권'], ['award', '대외수상'], ['package', '창업진흥원'], ['incubator', '경기도내']];
 const NEW_BONUS_TEXT = { women_disabled:'여성·장애인기업', ip:'지재권/인증', award:'대외수상', package:'창업패키지', incubator:'도내 보육센터·창업혁신공간' };
@@ -5517,10 +5517,12 @@ function parseNewApplicationsText(text, fz){
     const head = body.slice(0, nameS);   // 창업구분·분야·입주유형 체크 칸이 있는 부분
     const c0 = newCall(), rooms0 = (c0 && c0.rooms || []).filter(r => r.room).map(r => [r.room, r.track]);
     let pick = rooms0.filter(([r]) => newMarked(head.replace(/[∼～〜]/g, '~'), r));   // 적용한 공고의 실 구분 먼저
-    if(!pick.length) pick = NEW_ROOMS.filter(([r]) => newMarked(head, r));
+    if(!pick.length) pick = NEW_ROOMS.filter(([r]) => newMarked(head.replace(/[∼～〜]/g, '~'), r));
     if(!pick.length) pick = newMarkedByRest(head.replace(/[∼～〜]/g, '~'), rooms0.length ? rooms0 : NEW_ROOMS);
-    let track = pick.length ? pick[0][1] : '', room = pick.length ? pick[0][0] : '';
-    if(!track){
+    // 두 칸 이상 체크(서식상 복수 선택 불가): 임의로 고르지 않고 비워 두고 알림
+    const roomMulti = pick.length > 1 ? pick.map(p => p[0]) : null;
+    let track = pick.length && pick.every(p => p[1] === pick[0][1]) ? pick[0][1] : '', room = pick.length === 1 ? pick[0][0] : '';
+    if(!track && !roomMulti){
       const t = [['초기', '틔움'], ['도약', '키움'], ['성장', '이룸']].find(([w]) => newMarked(head, w));
       if(t) track = t[1];
     }
@@ -5557,6 +5559,7 @@ function parseNewApplicationsText(text, fz){
     // 예비창업자는 기업명이 없으므로 신청자 성명으로
     if(!rec.company && rec.startType === '예비창업자' && (name || ceo)){ rec.company = name || ceo; rec.companyFromName = true; }
     if(fz) rec.ocr = true;
+    if(roomMulti) rec.roomMulti = roomMulti;
     rec.warn = newWarnings(rec);
     return rec;
   });
@@ -5567,7 +5570,7 @@ function newWarnings(r){
   if(!r.ceo) w.push('대표자');
   if(!r.track) w.push(r.xls ? '트랙' : '트랙(입주유형 체크)');
   if(r.xls && r.ageWhy) w.push(r.ageWhy);
-  if(!r.room && !r.xls) w.push('신청공간');
+  if(!r.room && !r.xls) w.push(r.roomMulti ? `신청공간(${r.roomMulti.join('·')} 중복 체크)` : '신청공간');
   if(!r.item && !r.xls) w.push('창업아이템');
   if(!/^0\d{1,2}-\d{3,4}-\d{4}$/.test(r.phone || '')) w.push('연락처');
   if(!/^[\w.+\-]+@[\w\-]+(\.[\w\-]+)+$/.test(r.email || '')) w.push('이메일');
@@ -6946,7 +6949,7 @@ function nrApplyForm(a, f, r){
   }
   if(a.room && !a.roomByHand && ncRoomTrack(a.room) && ncRoomTrack(a.room) !== a.track) a.room = '';
   if(F.room && F.track === a.track && a.room !== F.room && !a.roomByHand && (!a.room || a.roomFromForm)){ a.room = F.room; a.roomFromForm = true; done.push(`실 구분 ${F.room}`); }
-  else if(!F.room && !a.room && !a.roomByHand && ncRooms(a.track).length === 1){ a.room = ncRooms(a.track)[0]; a.roomFromForm = true; done.push(`실 구분 ${a.room}(신청서 체크를 읽지 못함 — 이 트랙의 실이 하나뿐이라 선택)`); }
+  else if(!F.room && !F.roomMulti && !a.room && !a.roomByHand && ncRooms(a.track).length === 1){ a.room = ncRooms(a.track)[0]; a.roomFromForm = true; done.push(`실 구분 ${a.room}(신청서 체크를 읽지 못함 — 이 트랙의 실이 하나뿐이라 선택)`); }
   // 빈칸만 채움
   const o = nlInfo(a), put = (k, val, name) => { if(val && !o[k]){ L[k] = String(val); done.push(name); } };
   put('founded', r.found || (f.startType === '창업기업' ? f.startDate : ''), '회사설립일');
@@ -6969,7 +6972,7 @@ function nrApply(a, r, add){
   if(r.employ !== '') v.employ = r.employ;
   if(r.form){
     const f = r.form;
-    v.form = { room: ncMatchRoom(f.room), track: ncRoomTrack(ncMatchRoom(f.room)) || f.track, startType: f.startType, startDate: f.startDate, field: f.field || '', bonus: f.bonusKeys, exempt: f.exempt || '', company: f.company, ceo: f.ceo };
+    v.form = { room: ncMatchRoom(f.room), track: ncRoomTrack(ncMatchRoom(f.room)) || f.track, startType: f.startType, startDate: f.startDate, field: f.field || '', roomMulti: f.roomMulti || null, bonus: f.bonusKeys, exempt: f.exempt || '', company: f.company, ceo: f.ceo };
     nrApplyForm(a, f, r);
     if(!a.item && f.item) a.item = f.item;
     a.apply = a.apply || {};
@@ -7024,6 +7027,7 @@ function nrNotes(a){   // 신청 내용과 서류가 맞는지 알림
   const room = c && c.rooms && c.rooms.find(r => r.room === a.room);
   if(v.applied && v.applied.length) n.push(`신청서 내용을 심사대상 리스트에 자동 적용: ${v.applied.join(', ')}`);
   if(v.trackHeld && f.track !== a.track) n.push('이미 위원 평가가 있어 트랙을 자동으로 바꾸지 않았습니다');
+  if(f.roomMulti) n.push(`신청서에 실 구분이 ${f.roomMulti.length}개 체크됨(${f.roomMulti.join(', ')}) — 신청 기업에 확인 후 선택`);
   if(!a.room) n.push('실 구분을 선택하세요' + (f.room ? ` — 신청서 체크: ${f.room}` : ''));
   if(f.room && a.room && f.room !== a.room) n.push(`신청서의 실 구분(${f.room})과 리스트(${a.room})가 다름`);
   if(f.track && f.track !== a.track) n.push(`신청서의 신청 트랙(${f.track})과 업력 분류(${a.track})가 다름`);
