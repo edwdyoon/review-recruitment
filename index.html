@@ -50,6 +50,17 @@
   th.sortable-th{cursor:pointer;user-select:none;}
   th.sortable-th:hover{background:#e0e7f1;}
   td.left{text-align:left;}
+  /* 신규 긴 표: 표 안에서 스크롤하고 제목 줄·기업명 열을 고정 */
+  .tbl-freeze{max-height:calc(100vh - 150px);min-height:240px;overflow:auto;border:1px solid var(--border);isolation:isolate;overscroll-behavior-x:contain;}
+  .tbl-freeze.fit{min-height:0;}
+  .tbl-freeze > table{border-collapse:separate;border-spacing:0;}
+  .tbl-freeze > table th,.tbl-freeze > table td{border-width:0 1px 1px 0;}
+  .tbl-freeze > table > thead{position:sticky;top:0;z-index:3;}
+  .tbl-freeze > table > thead th{white-space:nowrap;}
+  .tbl-freeze .fz-co{position:sticky;left:0;z-index:1;}
+  .tbl-freeze thead .fz-co{z-index:4;}
+  .tbl-freeze td.fz-co{background:#fff;box-shadow:1px 0 0 var(--border);}
+  .nl-can{display:block;margin-top:3px;font-size:11px;line-height:1.3;font-weight:700;color:#b45309;white-space:nowrap;}
   .agg-rev td:nth-child(-n+7),.agg-rev td:nth-child(12){white-space:nowrap;}
   .badge{display:inline-block;white-space:nowrap;padding:2px 8px;border-radius:12px;font-size:11px;color:#fff;}
   .b-틔움{background:#2e9e6b;} .b-키움{background:#2b6cb0;} .b-이룸{background:#8b5cf6;}
@@ -745,7 +756,7 @@
       </div>
     </div>
     <div id="nlRetrackBox" style="display:none;margin:0 0 6px;"></div>
-    <div style="overflow-x:auto;">
+    <div id="applicantScroll" style="overflow-x:auto;">
     <table id="applicantTable">
       <thead>
         <tr>
@@ -1272,10 +1283,11 @@ document.getElementById('intakeForm').addEventListener('submit', function(e){
     if(prevApplicant.sid) applicant.sid = prevApplicant.sid;
     if(prevApplicant.stage1) applicant.stage1 = prevApplicant.stage1;
     if(prevApplicant.apply) applicant.apply = prevApplicant.apply;   // 신청서 PDF에서 읽은 상세(주소·입주기간 등)
-    if(currentExamType === '신규') ['list', 'review', 'memo'].forEach(k => { if(prevApplicant[k]) applicant[k] = prevApplicant[k]; });   // 엑셀 상세·서류검토
+    if(currentExamType === '신규') ['list', 'review', 'memo', 'trackByHand', 'trackFromForm', 'trackAuto', 'roomByHand', 'roomFromForm'].forEach(k => { if(prevApplicant[k]) applicant[k] = prevApplicant[k]; });   // 엑셀 상세·서류검토
   }
   if(editingApplicantId){
     const idx = DB.applicants.findIndex(a=>a.id===editingApplicantId);
+    if(currentExamType === '신규' && prevApplicant && prevApplicant.track !== track){ applicant.trackByHand = true; delete applicant.trackFromForm; delete applicant.trackAuto; }
     DB.applicants[idx] = applicant;
   } else {
     DB.applicants.push(applicant);
@@ -1795,6 +1807,8 @@ function supRecsFromRows(rows){
       ['track', 'room', 'item', 'phone', 'email'].forEach(k => { if(ex[k]) r[k] = ex[k]; });
       r.trackAuto = false; { const t = ncAutoTrack(r.founded, r); r.age = t.age; r.cond = t.cond; }
       if(ex.no){ r.already = true; r.sel = false; }
+      const t = ncAutoTrack(r.founded, r);   // 새 자료의 실적이 위 트랙 기준을 채우면 등록된 기업도 바꿈
+      if(nlUp(t, ex.track) && !nlByHand(ex) && !ex.trackFromForm && !(ex.room && ex.roomByHand) && !DB.evaluations.some(e => e.applicantId === ex.id)){ r.track = t.track; r.trackAuto = true; r.sel = true; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== r.track) r.room = ''; }
     }
     r.warn = newWarnings(r);
     recs.push(r);
@@ -1815,7 +1829,7 @@ function supBulkTrack(){
   const t = $id('supTrack').value, list = pdfState.recs.filter(r => r.sel && ($id('supAll').checked || !r.track));
   if(!t){ alert('지정할 트랙을 선택하세요.'); return; }
   if(!list.length){ alert('트랙이 비어 있는 체크된 신청자가 없습니다.'); return; }
-  list.forEach(r => { r.track = t; r.trackAuto = false; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== t) r.room = ''; r.warn = newWarnings(r); });
+  list.forEach(r => { r.track = t; r.trackAuto = false; r.trackHand = true; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== t) r.room = ''; r.warn = newWarnings(r); });
   renderPdfResult();
 }
 
@@ -5929,6 +5943,7 @@ function registerNewPdfIntake(){
     const fields = { track: r.track, room: r.room || '', item: r.item || '', phone: r.phone || '', email: r.email || '', apply };
     if(r.no) fields.no = r.no;
     if(r.xls && r.trackAuto) fields.trackAuto = true;
+    if(r.xls && r.trackHand && r.track !== ncAutoTrack(r.founded, r).track) fields.trackByHand = true;   // 확인 표에서 자동 분류와 다르게 고른 트랙은 유지
     if(r.xls) fields.list = Object.fromEntries(NL_KEYS.map(k => [k, r[k] || '']));   // 심사대상 리스트 열(엑셀)
     if(ex){   // 새 자료에 없는 값(빈칸)으로 기존 내용을 지우지 않음
       Object.keys(fields).forEach(k => { if(fields[k] === '') delete fields[k]; });
@@ -5938,6 +5953,7 @@ function registerNewPdfIntake(){
       // 이미 있는 기업: 담당자가 고친 가점·메모는 그대로 두고, 가점이 하나도 없을 때만 신청서 체크를 반영
       if(!Object.values(ex.bonus || {}).some(Boolean)) fields.bonus = bf.bonus;
       if(!ex.memo) fields.memo = memo;
+      if(r.xls && r.track !== ex.track && ex.room && !fields.room && ncRoomTrack(ex.room) && ncRoomTrack(ex.room) !== r.track) fields.room = '';
       Object.assign(ex, fields); updated++;
     } else {
       DB.applicants.push(Object.assign({ id: nextId(), examType: '신규', no: '', company: r.company, ceo: r.ceo, bonus: bf.bonus, penalties: [], memo, createdAt: new Date().toISOString() }, fields));
@@ -6587,7 +6603,7 @@ function ncApplyText(text, name){
 /* ---- 공고 설정 화면(확인·수정 → 적용) ---- */
 function ncBlank(){
   return { v: 1, space: '', noticeDate: '', closeDate: '', rooms: NC_DEFAULT_ROOMS.map(([track, room]) => ({ track, room, count: '', minEmp: '' })),
-    tiers: [{ track: '틔움', min: 0, max: 1, incl: false, perf: '' }, { track: '키움', min: 1, max: 3, incl: false, perf: '' }, { track: '이룸', min: 3, max: 7, incl: false, perf: '' }],
+    tiers: [{ track: '틔움', min: 0, max: 1, incl: false, perf: '' }, { track: '키움', min: 1, max: 3, incl: false, perf: NC_PERF }, { track: '이룸', min: 3, max: 7, incl: false, perf: '' }],
     criteria: {}, mode: 'item', bonus: [], bonus2: false, docs: nrDefaultDocs(), exempt: [], notes: [], file: '(직접 입력)' };
 }
 function ncEdit(){ const c = ncLoad(NC_KEY); ncDraft = c ? JSON.parse(JSON.stringify(c)) : ncBlank(); ncDraftInfo = { warn: [] }; ncRender(); }
@@ -6740,9 +6756,10 @@ function ncPerf(s){
 function ncWonText(n){ return n >= 1e8 ? `${Math.floor(n / 1e7) / 10}억원` : n >= 1e4 ? `${Math.floor(n / 1e4).toLocaleString('ko-KR')}만원` : `${n.toLocaleString('ko-KR')}원`; }
 // 공고 입주조건: 업력 또는 매출·투자·고용 중 1개 이상 충족한 트랙(여럿이면 위 단계), 전체 업력 한도를 넘으면 미지정
 // 결과 { track, age, why(확인할 점), cond(충족한 조건), ok[신청 가능한 트랙], byAge }
+const NC_PERF = '1억원 이상 / 1천만원 이상 / 2명 이상';   // 키움 기본 실적 기준(공고 설정의 실적 칸이 빈칸일 때도 사용, 쓰지 않으려면 "없음"이라고 입력)
 function ncAutoTrack(founded, o){
   o = o || {};
-  const c = newCall(), base = (c && c.noticeDate) || todayStr(), tiers = c && c.tiers && c.tiers.length ? c.tiers : [{ track: '틔움', min: 0, max: 1 }, { track: '키움', min: 1, max: 3, perf: '1억원 이상 / 1천만원 이상 / 2명 이상' }];
+  const c = newCall(), base = (c && c.noticeDate) || todayStr(), tiers = c && c.tiers && c.tiers.length ? c.tiers : [{ track: '틔움', min: 0, max: 1 }, { track: '키움', min: 1, max: 3, perf: NC_PERF }];
   const blank = !/\d/.test(founded || ''), g = blank ? null : ncAge(founded, base), age = g ? g.text : '', why = [];
   if(!blank && !g) return { track: '', age: '', why: '회사설립일 확인', cond: '', ok: [], byAge: '' };
   const fit = x => blank ? x.track === '틔움' : (g.y >= x.min && g.y < x.max) || !!(x.incl && g.exact && g.y === Number(x.max));
@@ -6751,7 +6768,7 @@ function ncAutoTrack(founded, o){
   if(!blank && !(c && c.noticeDate)) why.push('공고일 미적용(오늘 기준)');
   const val = { sales: ncMoney(o.sales), invest: ncMoney(o.invest), employ: /\d/.test(o.employ || '') ? Number(String(o.employ).replace(/,/g, '').match(/\d+/)[0]) : null };
   if(Number.isNaN(val.sales)) why.push('매출액 단위 확인'); if(Number.isNaN(val.invest)) why.push('투자성과 단위 확인');
-  const hits = x => { const p = ncPerf(x.perf), l = [];
+  const hits = x => { const p = ncPerf(x.perf || (x.track === '키움' ? NC_PERF : '')), l = [];
     if(p.sales && val.sales >= p.sales) l.push('매출 ' + ncWonText(val.sales)); if(p.invest && val.invest >= p.invest) l.push('투자 ' + ncWonText(val.invest)); if(p.employ && val.employ !== null && val.employ >= p.employ) l.push(`고용 ${val.employ}명`); return l; };
   const ok = tiers.filter(x => fit(x) || hits(x).length).map(x => x.track), rank = t => TRACK_ORDER.indexOf(t);
   const track = [ageT].concat(tiers.filter(x => hits(x).length).map(x => x.track)).reduce((m, t) => rank(t) > rank(m) ? t : m), tier = tiers.find(x => x.track === track);
@@ -6764,9 +6781,9 @@ function ncAutoTrack(founded, o){
 const NL_COLS = [
   ['aid', '아이디', '신청', 80], ['no', '신청번호', '신청', 66], ['applyAt', '접수일시', '신청', 116], ['company', '회원명(기업명)', '신청', 130],
   ['kind', '구분', '기업정보', 50], ['corpNo', '법인등록번호', '기업정보', 116], ['founded', '회사설립일', '기업정보', 84], ['age', '업력(공고일)', '기업정보', 78], ['cond', '입주조건', '기업정보', 130], ['field', '업체분류', '기업정보', 84],
-  ['ceo', '대표자', '대표자', 66], ['birth', '생년월일', '대표자', 84], ['sex', '성별', '대표자', 44], ['ceoPhone', '연락처', '대표자', 104], ['ceoMail', '이메일', '대표자', 150],
-  ['staff', '담당자', '담당자', 66], ['staffPos', '직위', '담당자', 72], ['staffPhone', '연락처', '담당자', 104],
-  ['phone', '연락처', '연락·주소', 104], ['email', '이메일', '연락·주소', 150], ['addr', '주소', '연락·주소', 240],
+  ['ceo', '대표자', '대표자', 66], ['birth', '생년월일', '대표자', 84], ['sex', '성별', '대표자', 44], ['ceoPhone', '연락처', '대표자', 122], ['ceoMail', '이메일', '대표자', 150],
+  ['staff', '담당자', '담당자', 66], ['staffPos', '직위', '담당자', 72], ['staffPhone', '연락처', '담당자', 122],
+  ['phone', '연락처', '연락·주소', 122], ['email', '이메일', '연락·주소', 150], ['addr', '주소', '연락·주소', 240],
   ['sales', '매출액', '기업 실적', 84], ['exports', '수출액', '기업 실적', 70], ['employ', '고용인원', '기업 실적', 56], ['ip', '지식재산권', '기업 실적', 64], ['cert', '인증', '기업 실적', 64], ['invest', '투자성과', '기업 실적', 70],
 ];
 const NL_KEYS = ['aid', 'applyAt', 'kind', 'corpNo', 'founded', 'field', 'birth', 'sex', 'ceoPhone', 'ceoMail', 'staff', 'staffPos', 'staffPhone', 'addr', 'sales', 'exports', 'employ', 'ip', 'cert', 'invest'];
@@ -6782,7 +6799,7 @@ const nlNum = v => { const s = String(v || '').trim(); return !/\d/.test(s) ? ''
 function nlHead(extraL, extraR){
   const g = [];
   NL_COLS.forEach(c => { const x = g[g.length - 1]; if(x && x[0] === c[2]) x[1]++; else g.push([c[2], 1]); });
-  return `<tr>${extraL.map(h => `<th rowspan="2">${h}</th>`).join('')}${g.map(([n, s]) => `<th colspan="${s}">${n}</th>`).join('')}${extraR.map(h => `<th rowspan="2">${h}</th>`).join('')}</tr><tr>${NL_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr>`;
+  return `<tr>${extraL.map(h => `<th rowspan="2">${h}</th>`).join('')}${g.map(([n, s]) => `<th colspan="${s}">${n}</th>`).join('')}${extraR.map(h => `<th rowspan="2">${h}</th>`).join('')}</tr><tr>${NL_COLS.map(c => c[0] === 'company' ? `<th class="fz-co">${c[1]}</th>` : `<th>${c[1]}</th>`).join('')}</tr>`;
 }
 // 확인 표(엑셀에서 읽은 신청자)
 function renderNewXlsResult(box){
@@ -6794,12 +6811,12 @@ function renderNewXlsResult(box){
       <select id="supTrack" style="width:auto;"><option value="">선택</option>${TRACK_ORDER.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
       <button type="button" class="secondary small" onclick="supBulkTrack()">적용</button>
       <label class="muted" style="display:flex;align-items:center;gap:4px;margin:0;font-weight:normal;"><input type="checkbox" id="supAll" style="width:auto;margin:0;"> 이미 지정한 트랙도 바꾸기</label></div>
-    <div style="overflow-x:auto;"><table class="nl-table"><thead>${nlHead(['등록', '연번', '트랙 구분', '실 구분', '확인'], [])}</thead><tbody>${R.map((r, i) => `<tr>
+    <div class="tbl-freeze fit" id="nlPreScroll"><table class="nl-table"><thead>${nlHead(['등록', '연번', '트랙 구분', '실 구분', '확인'], [])}</thead><tbody>${R.map((r, i) => `<tr>
       <td><input type="checkbox" data-pi="${i}" data-pk="sel" ${r.sel ? 'checked' : ''} style="width:auto;"></td><td>${i + 1}</td>
       <td><select data-pi="${i}" data-pk="track" style="width:auto;">${['', ...TRACK_ORDER].map(o => `<option value="${o}" ${o === (r.track || '') ? 'selected' : ''}>${o || '-'}</option>`).join('')}</select></td>
       <td>${ncRoomSelect(r.room, r.track, `data-pi="${i}" data-pk="room"`)}</td>
       <td class="pdf-warn" id="pdfWarn_${i}" style="min-width:110px;">${escapeHtml(newPdfWarnText(r))}</td>
-      ${NL_COLS.map(([k, , , w]) => k === 'age' || k === 'cond' ? `<td style="min-width:${w}px;">${escapeHtml(r[k] || '')}</td>` : `<td><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w}px;"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${NL_COLS.map(([k, , , w]) => k === 'age' || k === 'cond' ? `<td style="min-width:${w}px;">${escapeHtml(r[k] || '')}</td>` : `<td${k === 'company' ? ' class="fz-co"' : ''}><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w}px;"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="srv-row" style="margin-top:10px;">
       <button type="button" onclick="registerPdfIntake()">✔ 체크한 기업을 접수리스트에 등록</button>
       <button type="button" class="secondary small" onclick="pdfState={recs:[],files:[],blank:[]};renderPdfResult();">지우기</button>
@@ -6808,7 +6825,7 @@ function renderNewXlsResult(box){
   box.querySelectorAll('[data-pi]').forEach(el => el.addEventListener('change', () => {
     const r = pdfState.recs[Number(el.dataset.pi)], k = el.dataset.pk;
     r[k] = el.type === 'checkbox' ? el.checked : el.value.trim();
-    if(k === 'track'){ r.trackAuto = false; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== r.track) r.room = ''; }
+    if(k === 'track'){ r.trackAuto = false; r.trackHand = true; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== r.track) r.room = ''; }
     const re = ['founded', 'sales', 'invest', 'employ'].includes(k);
     if(re){ if(r.trackAuto) nlClassify(r); else { const t = ncAutoTrack(r.founded, r); r.age = t.age; r.cond = t.cond; r.ageWhy = t.why; } }
     r.warn = newWarnings(r);
@@ -6817,8 +6834,18 @@ function renderNewXlsResult(box){
   }));
 }
 // 등록된 목록(신규): 같은 열 순서로 표시
+// 표를 다시 그려도 보던 위치 유지
+function fzKeep(id, draw){ const b = $id(id), t = b ? b.scrollTop : 0, l = b ? b.scrollLeft : 0; draw(); const n = $id(id); if(n && (t || l)){ n.scrollTop = t; n.scrollLeft = l; } }
+const _renderPdfResult_fz = renderPdfResult;
+renderPdfResult = function(){ fzKeep('nlPreScroll', _renderPdfResult_fz); };
 const _renderApplicantTable_nc = renderApplicantTable;
 renderApplicantTable = function(){
+  const up = nlAutoUp();
+  fzKeep('applicantScroll', nlDrawTable);
+  if(up) try{ renderApplicantOptions(); renderAgg(); }catch(e){}
+};
+function nlDrawTable(){
+  $id('applicantScroll').className = currentExamType === '신규' ? 'tbl-freeze fit' : '';
   const th = document.querySelector('#applicantTable thead');
   if(th._orig == null) th._orig = th.innerHTML;
   nlRetrackBtn();
@@ -6826,7 +6853,7 @@ renderApplicantTable = function(){
   if(!th._nl){
     th.innerHTML = nlHead(['<input type="checkbox" id="selectAllApplicants" onchange="toggleSelectAllApplicants(this.checked)">', '연번', '<span class="sortable-th" onclick="setApplicantSort(\'track\')">트랙 구분 <span id="sortIcon_track"></span></span>', '실 구분'],
       ['창업아이템<br><span class="muted">(신청서)</span>', '서류검토', '가점', '감점', '가·감점(B)', '비고', '관리'])
-      .replace('<th>회원명(기업명)</th>', '<th class="sortable-th" onclick="setApplicantSort(\'company\')">회원명(기업명) <span id="sortIcon_company"></span></th>')
+      .replace('<th class="fz-co">회원명(기업명)</th>', '<th class="sortable-th fz-co" onclick="setApplicantSort(\'company\')">회원명(기업명) <span id="sortIcon_company"></span></th>')
       .replace('<th>대표자</th>', '<th class="sortable-th" onclick="setApplicantSort(\'ceo\')">대표자 <span id="sortIcon_ceo"></span></th>');
     th._nl = true;
   }
@@ -6836,15 +6863,15 @@ renderApplicantTable = function(){
   tb.innerHTML = list.map((a, i) => {
     const o = nlInfo(a), b = sumBonus(a), p = sumPenalty(a);
     return `<tr><td><input type="checkbox" class="applicant-check" data-id="${a.id}"></td><td>${i + 1}</td>
-      <td>${a._srv ? `<span class="badge b-${a.track}">${a.track}</span>` : `<select data-nl="track" data-id="${a.id}" style="width:auto;">${TRACK_ORDER.map(t => `<option ${t === a.track ? 'selected' : ''}>${t}</option>`).join('')}</select>`}</td>
+      <td>${a._srv ? `<span class="badge b-${a.track}">${a.track}</span>` : `<select data-nl="track" data-id="${a.id}" style="width:auto;">${TRACK_ORDER.map(t => `<option ${t === a.track ? 'selected' : ''}>${t}</option>`).join('')}</select>${nlCan(a, o)}`}</td>
       <td>${ncRoomSelect(a.room || '', a.track, `data-nl="room" data-id="${a.id}"`)}</td>
-      ${NL_COLS.map(([k, , , w]) => `<td${['company', 'addr'].includes(k) ? ' class="left"' : ''} style="min-width:${Math.min(w, 170)}px;">${escapeHtml(o[k] || (k === 'no' ? '-' : ''))}</td>`).join('')}
+      ${NL_COLS.map(([k, , , w]) => `<td${k === 'company' ? ' class="left fz-co"' : k === 'addr' ? ' class="left"' : ''} style="min-width:${Math.min(w, 170)}px;">${escapeHtml(o[k] || (k === 'no' ? '-' : ''))}</td>`).join('')}
       <td class="left" style="min-width:110px;">${escapeHtml(a.item || '-')}</td><td style="min-width:92px;">${nrBadge(a)}</td><td>${b}</td><td>${p ? '-' + p : 0}</td><td><b>${b - p}</b></td><td class="left" style="font-size:11px;">${escapeHtml(a.memo || '-')}</td>
       <td style="white-space:nowrap;"><button class="secondary small" onclick="nrGo('${a.id}')">서류검토</button> <button class="secondary small" onclick="editApplicant('${a.id}')">수정</button> <button class="danger small" onclick="deleteApplicant('${a.id}')">삭제</button></td></tr>`;
   }).join('');
   tb.querySelectorAll('[data-nl]').forEach(el => el.addEventListener('change', () => nlSet(el.dataset.id, el.dataset.nl, el.value)));
   nrRenderList();
-};
+}
 // 등록된 신청자를 입주조건으로 다시 분류: 담당자가 고친 트랙·신청서로 정한 트랙·위원 평가가 있는 기업은 그대로
 function nlByHand(a){
   if(a.trackByHand) return true;
@@ -6863,11 +6890,29 @@ function nlRetrack(){
   l.forEach(x => { nlPutTrack(x.a, x.t.track); if(x.a.review) nrAuto(x.a); });
   saveDB(); renderApplicantTable(); renderApplicantOptions(); renderEvalForm(); renderAgg();
 }
+// 리스트의 매출·투자·고용 중 하나라도 위 트랙 기준을 채우면 단추 없이 바로 그 트랙으로(업력만 다른 경우는 단추로)
+// 담당자가 고친 트랙·실 구분, 신청서로 정한 트랙, 위원 평가가 있는 기업은 그대로 두고 표에 "키움 가능"만 표시
+let nlAutoLog = [];
+const nlUp = (t, cur) => !!t.track && t.track !== t.byAge && TRACK_ORDER.indexOf(t.track) > TRACK_ORDER.indexOf(cur || '');
+function nlAutoUp(){
+  if(currentExamType !== '신규' || !rpStage1Allowed()) return 0;
+  const l = nlRetrackList().filter(x => nlUp(x.t, x.a.track) && !(x.a.room && x.a.roomByHand));
+  if(!l.length) return 0;
+  l.forEach(x => { nlAutoLog.push(`${x.a.company}: ${x.a.track || '미지정'} → ${x.t.track} (${x.t.cond})`); nlPutTrack(x.a, x.t.track); if(x.a.review) nrAuto(x.a); });
+  saveDB();
+  return l.length;
+}
+function nlCan(a, o){
+  const t = ncAutoTrack(o.founded, o); if(!nlUp(t, a.track)) return '';
+  const why = DB.evaluations.some(e => e.applicantId === a.id) ? '위원 평가가 있어 자동으로 바꾸지 않음' : a.trackFromForm ? '신청서에서 고른 입주유형을 따름' : '담당자가 지정한 값을 따름';
+  return `<span class="nl-can" title="${escapeHtml(t.cond + ' — ' + why)}">${t.track} 가능<br>${escapeHtml(why.split(' ')[0] === '위원' ? '(위원 평가 있음)' : a.trackFromForm ? '(신청서 기준 유지)' : '(직접 지정 유지)')}</span>`;
+}
 function nlRetrackBtn(){
   const el = $id('nlRetrackBox'); if(!el) return;
   const n = currentExamType === '신규' && rpStage1Allowed() ? nlRetrackList().length : 0;
   el.style.display = currentExamType === '신규' && rpStage1Allowed() && DB.applicants.some(a => !a._srv && applicantExamType(a) === '신규') ? '' : 'none';
-  el.innerHTML = `<button type="button" class="secondary small" onclick="nlRetrack()">🔄 입주조건으로 트랙 다시 분류${n ? ` <b class="final-fail">(${n}건 다름)</b>` : ''}</button> <span class="muted">업력 또는 매출·투자·고용 중 1개 이상 충족한 트랙으로 맞춥니다</span>`;
+  el.innerHTML = `<button type="button" class="secondary small" onclick="nlRetrack()">🔄 입주조건으로 트랙 다시 분류${n ? ` <b class="final-fail">(${n}건 다름)</b>` : ''}</button> <span class="muted">업력 또는 매출·투자·고용 중 1개 이상 충족한 트랙으로 맞춥니다(실적 충족은 자동 반영)</span>`
+    + (nlAutoLog.length ? `<div id="nlAutoMsg" style="margin:6px 0;padding:8px 10px;border-radius:6px;background:#f3f2fd;font-size:12.5px;">✅ 매출·투자·고용 조건을 충족해 트랙을 자동으로 바꿨습니다 ${nlAutoLog.length}건 <button type="button" class="secondary small" onclick="nlAutoLog=[];nlRetrackBtn()">확인</button><br>${nlAutoLog.map(escapeHtml).join('<br>')}<br><span class="muted">증빙 확인 후 "트랙 구분" 칸에서 바꾸면 그 값이 유지됩니다. 이미 위원에게 배포했다면 다시 배포하세요.</span></div>` : '');
 }
 function nlSet(id, k, v){
   const a = DB.applicants.find(x => x.id === id);
@@ -7261,7 +7306,8 @@ async function nrDropped(dt){
   return out;
 }
 /* ---- 현황 목록 ---- */
-function nrRenderList(){
+function nrRenderList(){ fzKeep('nrScroll', nrDrawList); }
+function nrDrawList(){
   const box = $id('nrList');
   if(!box) return;
   if(currentExamType !== '신규'){ box.innerHTML = ''; return; }
@@ -7272,7 +7318,7 @@ function nrRenderList(){
   box.innerHTML = `${lost.length ? `<div class="pdf-warn" style="margin:6px 0;">기업을 찾지 못한 파일 — 직접 지정하세요${lost.length > 1 ? ` &nbsp;<b>모두 한 기업으로</b> <select id="nrAssignAll" onchange="nrAssign('all', this.value)" style="width:auto;"><option value="">기업 선택</option>${opts}</select>` : ''}<br>${lost.map((x, i) => `${escapeHtml(x.name)} → <select onchange="nrAssign(${i}, this.value)" style="width:auto;"><option value="">기업 선택</option>${opts}</select>`).join('<br>')}</div>` : ''}
     <div class="toolbar" style="margin-top:6px;"><h3 style="margin:0;">신청 ${list.length}건 · 검토 완료 ${list.filter(a => a.review && a.review.result).length}건</h3>
       <button type="button" class="secondary small" onclick="nrExport()">📋 제출서류 체크표(엑셀)</button><button type="button" class="secondary small" onclick="nrPrint()">🖨 체크표 출력</button></div>
-    <div style="overflow-x:auto;"><table><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th>기업명</th><th>대표자</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>검토 결과</th><th>관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td>
+    <div class="tbl-freeze fit" id="nrScroll"><table><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th class="fz-co">기업명</th><th>대표자</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>검토 결과</th><th>관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left fz-co">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td>
       <td>${s ? `<b>${s.got}</b>/${s.need}` : '-'}</td><td class="left" style="font-size:12px;">${s ? (s.miss.length ? `<span class="final-fail">${escapeHtml(s.miss.join(', '))}</span>` : '✅ 없음') : '<span class="muted">미검토</span>'}</td><td style="font-size:12px;">${nrExCell(a)}</td><td title="${escapeHtml(nrBonusNames(a).join(', '))}">${sumBonus(a) || '-'}</td><td>${nrBadge(a)}${s && a.review.files && a.review.files.length ? `<br><span class="muted" style="font-size:11px;" title="${escapeHtml(a.review.files.join('\n'))}">파일 ${a.review.files.length}개</span>` : ''}</td><td style="white-space:nowrap;"><button type="button" class="secondary small" data-nrpick="${a.id}" onclick="nrPick('${a.id}')" title="이 줄에 파일·폴더를 끌어다 놓아도 됩니다">📁 파일 추가</button> <button type="button" class="small" onclick="nrGo('${a.id}')">${s ? '확인·수정' : '검토'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
   box.querySelectorAll('[data-nrpick]').forEach(b => nrDrop(b.closest('tr'), f => nrHandleFiles(f, b.dataset.nrpick)));
 }
@@ -7344,7 +7390,7 @@ function renderAggReview(area){
   if(!list.length){ area.innerHTML = '<p class="empty">해당 조건의 신청자가 없습니다.</p>'; return; }
   const n = f => list.filter(f).length, res = x => n(a => (a.review || {}).result === x);
   area.innerHTML = `<p id="aggRevSum">대상 <b>${list.length}</b>건 · 적합 <b>${res('적합')}</b> · 보완 필요 <b>${res('보완 필요')}</b> · 부적합 <b>${res('부적합')}</b> · 검토 중 <b>${n(a => a.review && !a.review.result)}</b> · 미검토 <b>${n(a => !a.review)}</b> · 1차 면제 <b>${n(a => nrExempt(a).length)}</b></p>
-    <div style="overflow-x:auto;"><table class="agg-rev"><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th>기업명</th><th>대표자</th><th>신청 구분</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>가점 내역</th><th>검토 결과</th><th>비고</th><th class="noprint">관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a), v = a.review || {}, b = nrBonusNames(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td><td>${{ 예비: '예비창업자', 개인: '개인사업자', 법인: '법인사업자' }[nrKind(a)]}</td>
+    <div class="tbl-freeze fit"><table class="agg-rev"><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th class="fz-co">기업명</th><th>대표자</th><th>신청 구분</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>가점 내역</th><th>검토 결과</th><th>비고</th><th class="noprint">관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a), v = a.review || {}, b = nrBonusNames(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left fz-co">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td><td>${{ 예비: '예비창업자', 개인: '개인사업자', 법인: '법인사업자' }[nrKind(a)]}</td>
       <td>${s ? `${s.got}/${s.need}` : '-'}</td><td class="left" style="font-size:12px;">${s ? (s.miss.length ? `<span class="final-fail">${escapeHtml(s.miss.join(', '))}</span>` : '없음') : '-'}</td><td style="font-size:12px;">${nrExCell(a)}</td><td><b>${sumBonus(a)}</b></td><td class="left" style="font-size:12px;">${escapeHtml(b.join(', ')) || '-'}</td>
       <td><span class="${v.result === '적합' ? 'final-pass' : v.result === '부적합' ? 'final-fail' : v.result || s ? 'final-warn' : 'muted'}">${s ? v.result || '검토 중' : '미검토'}</span></td><td class="left" style="font-size:12px;">${escapeHtml(v.memo || '')}</td><td class="noprint"><button type="button" class="secondary small" onclick="nrGo('${a.id}')">${s ? '확인·수정' : '검토'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
