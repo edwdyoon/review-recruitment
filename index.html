@@ -554,7 +554,7 @@
     </div>
 
     <h3>5. 서명 관리</h3>
-    <p class="hint">담당자 서명 이미지를 등록하고 <b>"적용"을 체크</b>하면 연장·승급 평가표 하단 서명란(<b>1차 평가자(담당매니저)·평가위원(담당)·평가위원(총괄)</b>)에 자동으로 들어갑니다(화면·출력 모두). 같은 서명 위치에 여러 명을 체크하면 평가표에 적힌 이름과 같은 사람의 서명이 들어가고, 같은 이름이 없으면 위쪽에 있는 체크한 서명이 들어갑니다. <b>평가위원(위원회)</b> 위치로 등록한 서명은 이름이 같은 위원의 평가표(신규·연장·승급 위원별 평가표와 출력 표지의 서명칸)에만 들어갑니다 — 위원 이름이 평가표의 위원명과 같아야 하며, 다른 위원에게 대신 들어가지 않습니다. 여러 위원 서명 파일을 "위원이름.png"로 저장해 서명 위치를 "평가위원(위원회)"로 고른 뒤 한꺼번에 끌어다 놓으면 이름으로 바로 등록됩니다. 서명 이미지는 <b>이 PC의 브라우저에만</b> 저장되며 서버로 보내지 않습니다. 흰 종이에 쓴 서명을 찍은 사진·스캔도 흰 바탕을 자동으로 투명하게 바꿉니다.</p>
+    <p class="hint">담당자 서명 이미지를 등록하고 <b>"적용"을 체크</b>하면 연장·승급 평가표 하단 서명란(<b>1차 평가자(담당매니저)·평가위원(담당)·평가위원(총괄)</b>)에 자동으로 들어갑니다(화면·출력 모두). 같은 서명 위치에 여러 명을 체크하면 평가표에 적힌 이름과 같은 사람의 서명이 들어가고, 같은 이름이 없으면 위쪽에 있는 체크한 서명이 들어갑니다. <b>평가위원(위원회)</b> 위치로 등록한 서명은 이름이 같은 위원의 평가표(신규·연장·승급 위원별 평가표와 출력 표지의 서명칸)에만 들어갑니다 — 위원 이름이 평가표의 위원명과 같아야 하며, 다른 위원에게 대신 들어가지 않습니다. 여러 위원 서명 파일을 "위원이름.png"로 저장해 서명 위치를 "평가위원(위원회)"로 고른 뒤 한꺼번에 끌어다 놓으면 이름으로 바로 등록됩니다. <b>신규심사</b>에서는 적용을 체크한 담당·총괄의 성명과 서명이 <b>기업별 검토결과표와 집계표 하단</b>에 자동으로 들어갑니다(담당 → 검토자·작성자, 총괄 → 확인자). 서명 이미지는 <b>이 PC의 브라우저에만</b> 저장되며 서버로 보내지 않습니다. 흰 종이에 쓴 서명을 찍은 사진·스캔도 흰 바탕을 자동으로 투명하게 바꿉니다.</p>
     <div class="dropzone" id="sigDropZone" style="margin-bottom:8px;">
       <p>✍ 서명 이미지 파일을 여기로 끌어다 놓으세요 <span class="muted">(PNG·JPG — 파일 이름이 담당자 이름이면 이름 칸에 자동으로 들어감)</span></p>
       <div id="sigDropInfo" class="muted"></div>
@@ -618,7 +618,7 @@
 
   <!-- ============ 신규: 서류검토 (관리자) ============ -->
   <div class="card" id="newReviewPanel" style="display:none;">
-    <h2>📎 신규 서류검토 (담당자)</h2>
+    <h2>📎 서류검토(담당자)</h2>
     <p class="hint">등록한 심사대상의 신청서류 PDF를 넣으면 <b>제출서류를 자동으로 확인</b>해 표시합니다. <b>한 기업의 서류가 여러 파일</b>이면 ① 기업을 고르고 모두 넣기 ② 아래 표의 "📁 파일 추가" ③ 기업명 폴더째 넣기(여러 기업 폴더를 한 번에 가능) 중 편한 방법을 쓰세요. "자동으로 기업 찾기"는 폴더·파일 이름과 서류 내용으로 기업을 찾습니다. 나중에 넣은 파일은 더해지고, 같은 이름의 파일은 새것으로 바뀝니다. 기업별 확인·수정은 <b>"② 위원 평가 입력" → 평가 회차 "서류검토(담당자)"</b>에서 합니다. PDF는 이 브라우저 안에서만 읽습니다.</p>
     <div class="dropzone" id="nrDrop">
       <p>📂 신청서류 PDF·한글·사진(JPG·PNG) 파일 또는 <b>기업별 폴더</b>를 여기로 끌어다 놓으세요</p>
@@ -883,6 +883,7 @@
         <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
           <button type="button" class="secondary" onclick="exportAggToExcel()">📊 엑셀 다운로드</button>
           <button type="button" class="secondary" id="aggPrintSheetsBtn" onclick="printEvalSheets(currentFilteredApplicantIds(), document.getElementById('agg_round').value)">🖨 위원별 평가표 일괄 출력</button>
+          <button type="button" class="secondary" id="aggPrintReviewBtn" style="display:none;" onclick="nrPrintSheets()">🖨 기업별 검토결과표 일괄 출력</button>
           <button type="button" class="secondary" onclick="printAggTable()">🖨 집계표 인쇄</button>
         </div>
       </div>
@@ -4814,7 +4815,7 @@ function printAggTable(){
     <p class="meta">출력일 : ${todayStr()} &nbsp;|&nbsp; 트랙 : ${escapeHtml(trackSel.options[trackSel.selectedIndex].text)}</p>
     ${clone.innerHTML}
     <p class="hint">${hintEl ? hintEl.innerHTML : ''}</p>
-    <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div>
+    <div class="rp"><div class="signrow">${currentExamType === '신규' ? nrSignPair('작성자', '확인자') : rpSign('작성자', '') + rpSign('확인자', '')}</div></div>
   </div>`, false);
 }
 
@@ -6059,7 +6060,7 @@ function registerNewPdfIntake(){
   saveDB();
   renderApplicantTable();
   renderApplicantOptions();
-  $id('pdfMsg').innerHTML = `✅ 신규 ${list.length}건을 접수리스트에 반영했습니다(새로 등록 ${added}건, 기존 기업 갱신 ${updated}건). ${pdfState.xls ? '실 구분·가점은 엑셀에 없으니 "신규 서류검토"에서 신청서 PDF를 넣고 확인하세요.' : '가점은 신청서 체크 기준이니 증빙 확인 후 아래 목록의 "수정"에서 조정하세요.'}`;
+  $id('pdfMsg').innerHTML = `✅ 신규 ${list.length}건을 접수리스트에 반영했습니다(새로 등록 ${added}건, 기존 기업 갱신 ${updated}건). ${pdfState.xls ? '실 구분·가점은 엑셀에 없으니 "서류검토(담당자)"에서 신청서 PDF를 넣고 확인하세요.' : '가점은 신청서 체크 기준이니 증빙 확인 후 아래 목록의 "수정"에서 조정하세요.'}`;
 }
 const PDF_COLS = [
   ['company', '기업명', 9], ['ceo', '대표자', 5], ['room', '호실', 6], ['item', '주 생산품', 9], ['bizNo', '사업자등록번호', 8],
@@ -7589,12 +7590,67 @@ function nrTable(track){
 function nrExport(track){ const t = nrTable(track); downloadBlob(buildXlsxBlob('신규_서류검토', [t.head].concat(t.rows)), `신규_제출서류_체크표_${todayStr()}.xlsx`); }
 function nrPrint(){ const t = nrTable(); rpOpenPrintWindow('신규 제출서류 체크표', `<div class="sheet agg narrow"><h2>『${escapeHtml(rpSpaceName())}』 신규 입주 제출서류 체크표</h2><p class="meta">○ 제출 · × 미확인 · - 해당없음 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p><table style="font-size:9px;"><thead><tr>${t.head.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r => `<tr>${r.map(x => `<td>${escapeHtml(String(x))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`, true); }
 
+function nrDocEv(v, d){   // 서류 한 줄의 근거: 찾은 쪽 목록과 확인할 점
+  const D = v.docs || {}, ds = (d.any || [d.key]).map(k => [k, D[k]]).filter(x => x[1]);
+  const pg = ds.reduce((l, x) => l.concat(x[1].pages.map(p => (d.any ? nrDef(x[0]).name + ' ' : '') + p)), []);
+  const note = [ds.some(x => x[1].img && !x[1].ok) ? (ds.some(x => x[1].byName) ? '⚠ 파일 이름으로 판단 — 내용 확인' : '⚠ 그림만 있음 — 내용 확인') : '', !pg.length && ds.some(x => x[1].blank) ? '⚠ 빈 서식만 있음' : '', ds.map(x => x[1].issued ? `발급일 ${x[1].issued}${x[1].old ? ' ⚠ 공고일 이전 발급' : ''}` : '').filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  return { pg, note };
+}
+/* ---- 기업별 서류검토 결과표(A4 한 장씩) ---- */
+// 하단 서명란: 서명 관리에서 "적용"한 담당·총괄의 성명과 서명(담당자 화면에서만)
+function nrSignPair(l1, l2){ const on = rpStage1Allowed(); return rpSign(l1, '', on ? 'staff' : '') + rpSign(l2, '', on ? 'chief' : '') + '<span style="width:4px;"></span>'; }
+const NR_SHEET_CSS = `
+    .nrs table{margin-top:4px;}
+    .nrs h3{font-size:12.5px;margin:9px 0 0;}
+    .nrs table.info td{padding:2px 7px;font-size:11.5px;border:1px solid #333;}
+    .nrs table.info td.lbl{width:18%;white-space:nowrap;}
+    .nrs table.info td.val{width:32%;}
+    .nrs table.main th, .nrs table.main td{padding:1px 6px;font-size:11px;line-height:1.3;}
+    .nrs table.main thead th{background:#EFF3FB;}
+    .nrs td.ref{font-size:10px;color:#333;word-break:break-all;}
+    .nrs .bad{color:#b3261e;font-weight:bold;}
+    .nrs .res{font-size:14px;font-weight:bold;}
+    .nrs tr, .nrs .signrow{break-inside:avoid;}
+    .nrs .signrow{margin-top:14px;}`;
+function buildNrSheetHTML(a){
+  const E = x => escapeHtml(String(x == null ? '' : x)), v = a.review || {}, o = nlInfo(a), kind = nrKind(a), s = nrState(a) || { need: 0, got: 0, miss: [] }, chk = v.chk || {};
+  const info = l => `<table class="info">${l.map(r => `<tr>${r.map(([k, x]) => `<td class="lbl">${k}</td><td class="val"${r.length === 1 ? ' colspan="3"' : ''}>${E(x) || '-'}</td>`).join('')}</tr>`).join('')}</table>`;
+  const all = nrActiveDocs(), docs = all.filter(d => nrNeeds(d, kind)).concat(all.filter(d => !nrNeeds(d, kind) && nrHas(chk, d)));   // 필수 서류 + 제출한 그 밖의 서류
+  // 근거 쪽: 파일이 하나면 쪽만, 여러 개면 파일 이름을 줄여 씀(A4 한 장에 들어가도록)
+  const files = v.files || [], cut = f => f.length > 16 ? f.slice(0, 9) + '…' + f.slice(-6) : f, short = p => { const f = files.find(x => p.includes(x + ' ')); return !f ? p : files.length === 1 ? p.replace(f + ' ', '') : p.replace(f, cut(f)); };
+  const docRow = d => { const need = nrNeeds(d, kind), has = nrHas(chk, d), { pg, note } = nrDocEv(v, d);
+    return `<tr><td>${need ? '<b>필수</b>' : d.need}</td><td class="left">${E(d.name)}</td><td>${has ? '○ 제출' : s.miss.includes(d.name) ? '<span class="bad">× 미확인</span>' : '다른 서류로 확인'}</td>
+      <td class="left ref">${E([pg.slice(0, 2).map(short).join(', ') + (pg.length > 2 ? ` 외 ${pg.length - 2}쪽` : ''), note].filter(Boolean).join(' · ')) || (has ? '담당자 직접 확인' : '')}</td></tr>`; };
+  const ev = x => E(files.length === 1 ? String(x.text || '').split(files[0] + ' ').join('') : x.text || '') || (x.claim ? '신청서 체크' : '-');
+  const exs = ncExempt(), exOn = nrExempt(a), bl = getBonusListForExam('신규', a.track);
+  return `<div class="sheet rp nrs">
+    <h2>『${E(rpSpaceName())}』 신규 입주 서류검토 결과표</h2>
+    ${info([[['기업명', a.company], ['대표자', a.ceo]], [['신청번호', a.no], ['신청 구분', { 예비: '예비창업자', 개인: '개인사업자', 법인: '법인사업자' }[kind]]], [['트랙 · 실 구분', [a.track, a.room].filter(Boolean).join(' · ')], ['사업자등록번호', o.bizNo]],
+      [['회사설립일(업력)', o.founded ? o.founded + (o.age ? ` (${o.age})` : '') : ''], ['입주조건', o.cond]], [['매출 · 투자 · 고용', [['매출', o.sales], ['투자', o.invest], ['고용', o.employ]].filter(x => x[1]).map(x => x.join(' ')).join(' / ')], ['창업아이템', a.item]], [['사업장 주소', o.addr]]])}
+    <h3>1. 제출서류 확인 (필수 ${s.got}/${s.need})</h3>
+    ${files.length ? `<p class="note">제출 파일 ${files.length}개: ${E(files.slice(0, 3).join(', '))}${files.length > 3 ? ` 외 ${files.length - 3}개` : ''}</p>` : ''}
+    <table class="main"><thead><tr><th style="width:12%;">구분</th><th style="width:32%;">제출서류</th><th style="width:15%;">확인</th><th>근거(파일·쪽)</th></tr></thead><tbody>${docs.map(docRow).join('')}</tbody></table>
+    ${exs.length ? `<h3>2. 1차 면제</h3><table class="main"><thead><tr><th style="width:42%;">면제 유형</th><th style="width:15%;">확인</th><th>근거</th></tr></thead><tbody>${exs.map(x => `<tr><td class="left">${E(x.name)}</td><td>${exOn.includes(x) || exOn.some(y => y.key === x.key) ? '<b>○ 면제</b>' : '-'}</td><td class="left ref">${ev(nrExInfo(a, x))}</td></tr>`).join('')}</tbody></table>` : ''}
+    <h3>${exs.length ? 3 : 2}. 가점 (합계 ${sumBonus(a)}점)</h3>
+    <table class="main"><thead><tr><th style="width:42%;">가점 항목</th><th style="width:15%;">인정 점수</th><th>근거</th></tr></thead><tbody>${bl.map(b => `<tr><td class="left">${E(b.label)} (${b.max}점)</td><td>${a.bonus && a.bonus[b.key] ? `<b>${b.max}</b>` : '-'}</td><td class="left ref">${ev(nrBonusInfo(a, b))}</td></tr>`).join('')}</tbody></table>
+    <h3>${exs.length ? 4 : 3}. 검토 결과</h3>
+    <table class="info"><tr><td class="lbl">검토 결과</td><td class="res">${E(v.result || '검토 중')}</td></tr><tr><td class="lbl">미확인 서류</td><td>${s.miss.length ? `<span class="bad">${E(s.miss.join(', '))}</span>` : '없음'}</td></tr><tr><td class="lbl">비고</td><td>${E(v.memo) || '-'}</td></tr></table>
+    <div class="signrow"><span>${v.doneAt ? `검토일 : ${fmtDateKo(v.doneAt)}` : `출력일 : ${fmtDateKo(todayStr())}`}</span>${nrSignPair('검토자', '확인자')}</div>
+  </div>`;
+}
+// id가 있으면 그 기업만, 없으면 집계 결과에서 고른 트랙의 검토한 기업 모두
+function nrPrintSheets(id){
+  const t = id ? '' : $id('agg_track').value, all = sortByTrackOrder(DB.applicants.filter(a => !a._srv && applicantExamType(a) === '신규' && (id ? a.id === id : !t || a.track === t))), list = all.filter(a => a.review);
+  if(!list.length){ alert('출력할 서류검토 결과가 없습니다. 서류검토(담당자)에서 먼저 검토하세요.'); return; }
+  const skip = all.filter(a => !a.review).map(a => a.company);
+  rpOpenPrintWindow(id ? `서류검토 결과표_${list[0].company}` : '신규 서류검토 결과표', `<style>${NR_SHEET_CSS}</style>${skip.length ? `<div class="toolbar">기업별 검토결과표 ${list.length}장 · 아직 검토하지 않아 뺀 기업 ${skip.length}곳: ${escapeHtml(skip.join(', '))}</div>` : ''}` + list.map(buildNrSheetHTML).join(''));
+}
+
 /* ---- 기업별 서류검토 화면(② 평가 회차: 서류검토) ---- */
 function renderNewReviewForm(a, area){
   const v = a.review || { chk: {}, docs: {} }, kind = nrKind(a), docs = nrActiveDocs(), s = nrState(a), D = v.docs || {}, bl = getBonusListForExam('신규', a.track);
   const row = d => {
-    const keys = d.any || [d.key], ds = keys.map(k => [k, D[k]]).filter(x => x[1]), pg = ds.reduce((l, x) => l.concat(x[1].pages.map(p => (d.any ? nrDef(x[0]).name + ' ' : '') + p)), []);
-    const note = [ds.some(x => x[1].img && !x[1].ok) ? (ds.some(x => x[1].byName) ? '⚠ 파일 이름으로 판단 — 내용 확인' : '⚠ 그림만 있음 — 내용 확인') : '', !pg.length && ds.some(x => x[1].blank) ? '⚠ 빈 서식만 있음' : '', ds.map(x => x[1].issued ? `발급일 ${x[1].issued}${x[1].old ? ' ⚠ 공고일 이전 발급' : ''}` : '').filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    const { pg, note } = nrDocEv(v, d);
     const need = nrNeeds(d, kind), opt = d.need === '가점' || d.need === '1차 면제';
     return `<tr class="${v.chk && v.chk[d.key] ? 's1-on' : ''}"><td>${need ? '<b>필수</b>' : opt ? d.need : '<span class="muted">해당없음</span>'}</td><td class="left">${d.name}</td><td><label class="s1-v"><input type="checkbox" data-nrdoc="${d.key}" ${v.chk && v.chk[d.key] ? 'checked' : ''}> 제출</label></td>
       <td class="left muted" style="font-size:11.5px;">${escapeHtml(pg.slice(0, 3).join(', ') + (pg.length > 3 ? ` 외 ${pg.length - 3}쪽` : '')) || (a.review && need ? '찾지 못함' : '')}${note ? ` <span class="pdf-warn">${escapeHtml(note)}</span>` : ''}</td></tr>`;
@@ -7619,7 +7675,7 @@ function renderNewReviewForm(a, area){
     ${bl.map(b => { const q = nrBonusInfo(a, b); return `<div class="checkline"><input type="checkbox" data-nrbonus="${b.key}" ${a.bonus && a.bonus[b.key] ? 'checked' : ''}><label style="margin:0;">${escapeHtml(b.label)} (${b.max}점)${q.claim ? ' <span class="badge b-키움">신청서 체크</span>' : ''}${v.autoBonus && v.autoBonus[b.key] ? ' <span class="muted">자동 체크</span>' : ''}${q.text ? ` <span class="${q.cls}">${escapeHtml(q.text)}</span>` : ''}</label></div>`; }).join('')}
     <p style="margin:4px 0;"><b>가점 합계 ${sumBonus(a)}점</b> / ${bl.reduce((s, b) => s + b.max, 0)}점</p>
     <div class="srv-row" style="margin-top:10px;"><label>검토 결과 <select id="nrResult" style="width:auto;">${['', '적합', '보완 필요', '부적합'].map(x => `<option value="${x}" ${x === (v.result || '') ? 'selected' : ''}>${x || '검토 중'}</option>`).join('')}</select></label>
-      <label style="flex:1;min-width:220px;">비고 <input type="text" id="nrMemo" value="${escapeHtml(v.memo || '')}" style="width:80%;"></label></div>
+      <label style="flex:1;min-width:220px;">비고 <input type="text" id="nrMemo" value="${escapeHtml(v.memo || '')}" style="width:80%;"></label>${a.review ? `<button type="button" class="secondary" onclick="nrPrintSheets('${a.id}')">🖨 검토결과표 출력</button>` : ''}</div>
     <p class="muted">고친 내용은 바로 저장됩니다. 서명·날인과 서류의 진위는 직접 확인하세요. 서류검토 내용은 서버로 보내지 않으며, 위원에게 배포할 때 가점과 1차 면제 여부만 반영됩니다.</p></div>`;
   const rv = () => (a.review = a.review || { chk: {}, docs: {}, files: [] });
   area.querySelectorAll('[data-nrdoc]').forEach(el => el.addEventListener('change', () => { const r = rv(); r.chk[el.dataset.nrdoc] = el.checked; (r.chkHand = r.chkHand || {})[el.dataset.nrdoc] = el.checked; nrAfter(); }));
@@ -7632,7 +7688,7 @@ function renderNewReviewForm(a, area){
   area.querySelectorAll('[data-nrbiz]').forEach(el => el.addEventListener('change', () => nrBizEdit(a, el.dataset.nrbiz, el.value)));
   if($id('nrBizOk')) $id('nrBizOk').addEventListener('click', () => { const r = a.review; r.bizOk = nrBizKey(r.biz); r.bizHand = {}; nrRebuild(a); nrAfter(); });
   $id('nrKind').addEventListener('change', e => { rv().kind = e.target.value; nrAfter(); });
-  $id('nrResult').addEventListener('change', e => { rv().result = e.target.value; nrAfter(); });
+  $id('nrResult').addEventListener('change', e => { const r = rv(); r.result = e.target.value; if(r.result) r.doneAt = todayStr(); else delete r.doneAt; nrAfter(); });
   $id('nrMemo').addEventListener('change', e => { rv().memo = e.target.value.trim(); saveDB(); renderAgg(); });
   $id('nrFile1').addEventListener('change', e => { nrHandleFiles(Array.from(e.target.files), a.id); e.target.value = ''; });
   nrDrop($id('nrDrop1'), f => nrHandleFiles(f, a.id));
@@ -7648,7 +7704,7 @@ function renderAggReview(area){
   area.innerHTML = `<p id="aggRevSum">대상 <b>${list.length}</b>건 · 적합 <b>${res('적합')}</b> · 보완 필요 <b>${res('보완 필요')}</b> · 부적합 <b>${res('부적합')}</b> · 검토 중 <b>${n(a => a.review && !a.review.result)}</b> · 미검토 <b>${n(a => !a.review)}</b> · 1차 면제 <b>${n(a => nrExempt(a).length)}</b></p>
     <div class="tbl-freeze fit"><table class="agg-rev"><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th class="fz-co">기업명</th><th>대표자</th><th>신청 구분</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>가점 내역</th><th>검토 결과</th><th>비고</th><th class="noprint">관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a), v = a.review || {}, b = nrBonusNames(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left fz-co">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td><td>${{ 예비: '예비창업자', 개인: '개인사업자', 법인: '법인사업자' }[nrKind(a)]}</td>
       <td>${s ? `${s.got}/${s.need}` : '-'}</td><td class="left" style="font-size:12px;">${s ? (s.miss.length ? `<span class="final-fail">${escapeHtml(s.miss.join(', '))}</span>` : '없음') : '-'}</td><td style="font-size:12px;">${nrExCell(a)}</td><td><b>${sumBonus(a)}</b></td><td class="left" style="font-size:12px;">${escapeHtml(b.join(', ')) || '-'}</td>
-      <td><span class="${v.result === '적합' ? 'final-pass' : v.result === '부적합' ? 'final-fail' : v.result || s ? 'final-warn' : 'muted'}">${s ? v.result || '검토 중' : '미검토'}</span></td><td class="left" style="font-size:12px;">${escapeHtml(v.memo || '')}</td><td class="noprint"><button type="button" class="secondary small" onclick="nrGo('${a.id}')">${s ? '확인·수정' : '검토'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
+      <td><span class="${v.result === '적합' ? 'final-pass' : v.result === '부적합' ? 'final-fail' : v.result || s ? 'final-warn' : 'muted'}">${s ? v.result || '검토 중' : '미검토'}</span></td><td class="left" style="font-size:12px;">${escapeHtml(v.memo || '')}</td><td class="noprint"><button type="button" class="secondary small" onclick="nrGo('${a.id}')">${s ? '확인·수정' : '검토'}</button>${s ? ` <button type="button" class="secondary small" onclick="nrPrintSheets('${a.id}')">🖨 결과표</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function ncAggUI(){   // 신규·담당자: 집계 보기에 "서류검토 결과" 추가
   if(currentExamType !== '신규') return;
@@ -7656,7 +7712,7 @@ function ncAggUI(){   // 신규·담당자: 집계 보기에 "서류검토 결�
   rpSetOptions('agg_round', (rpStage1Allowed() ? [['0', '서류검토 결과']] : []).concat([['1', '1차 서면평가'], ['2', '2차 발표평가']]));
   if(!(has && had === '0') && sel.value === '0') sel.value = '1';
   const r0 = sel.value === '0';
-  $id('aggQuotaWrap').style.display = r0 ? 'none' : ''; $id('aggPrintSheetsBtn').style.display = r0 ? 'none' : '';
+  $id('aggQuotaWrap').style.display = r0 ? 'none' : ''; $id('aggPrintSheetsBtn').style.display = r0 ? 'none' : ''; $id('aggPrintReviewBtn').style.display = r0 ? '' : 'none';
   $id('aggHintNew').style.display = r0 ? 'none' : '';
 }
 $id('agg_round').addEventListener('change', ncAggUI);
@@ -7670,7 +7726,7 @@ rpApplyVisibility = function(){
   const on = currentExamType === '신규' && (!srv || admin);
   $id('newCallPanel').style.display = $id('newReviewPanel').style.display = on ? '' : 'none';
   ncRender(); ncHints(); ncAggUI();
-  if(currentExamType !== '신규') $id('aggPrintSheetsBtn').style.display = '';
+  if(currentExamType !== '신규'){ $id('aggPrintSheetsBtn').style.display = ''; $id('aggPrintReviewBtn').style.display = 'none'; }
   if(currentExamType === '신규'){
     const before = $id('ev_round').value, r0 = rpStage1Allowed();
     rpSetOptions('ev_round', (r0 ? [['0', '서류검토(담당자)']] : []).concat([['1', '1차 서면평가'], ['2', '2차 발표평가']]));
