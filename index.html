@@ -1283,7 +1283,7 @@ document.getElementById('intakeForm').addEventListener('submit', function(e){
     if(prevApplicant.sid) applicant.sid = prevApplicant.sid;
     if(prevApplicant.stage1) applicant.stage1 = prevApplicant.stage1;
     if(prevApplicant.apply) applicant.apply = prevApplicant.apply;   // 신청서 PDF에서 읽은 상세(주소·입주기간 등)
-    if(currentExamType === '신규') ['list', 'review', 'memo', 'trackByHand', 'trackFromForm', 'trackAuto', 'roomByHand', 'roomFromForm'].forEach(k => { if(prevApplicant[k]) applicant[k] = prevApplicant[k]; });   // 엑셀 상세·서류검토
+    if(currentExamType === '신규') ['list', 'review', 'memo', 'trackByHand', 'trackFromForm', 'trackAuto', 'roomByHand', 'roomFromForm', 'regName'].forEach(k => { if(prevApplicant[k]) applicant[k] = prevApplicant[k]; });   // 엑셀 상세·서류검토
   }
   if(editingApplicantId){
     const idx = DB.applicants.findIndex(a=>a.id===editingApplicantId);
@@ -1780,7 +1780,7 @@ function supHeaderIndex(rows){
 }
 function supFindExisting(r){
   const mine = DB.applicants.filter(a => !a._srv && applicantExamType(a) === '신규');
-  const same = a => pdfKey(a.company) === pdfKey(r.company) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, '');
+  const same = a => (pdfKey(a.company) === pdfKey(r.company) || (a.regName && pdfKey(a.regName) === pdfKey(r.company))) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, '');
   return (r.no && mine.find(a => String(a.no) === r.no)) || mine.find(a => (!a.no || !r.no) && same(a));   // 신청번호가 다르면 동명이인일 수 있어 따로 등록
 }
 function supRecsFromRows(rows){
@@ -5939,7 +5939,7 @@ function registerNewPdfIntake(){
     const apply = { bizNo: r.bizNo || '', corpNo: r.corpNo || '', addr: r.addr || '', tel: r.tel || '', startType: r.startType || '', startDate: r.startDate || r.founded || '',
       field: r.field || '', product: r.product || '', bonusClaim: r.bonusText || '', applyDate: r.applyDate || (r.applyAt || '').split(' ')[0] };
     const memo = r.xls ? '' : ['신청서 가점 체크: ' + (r.bonusText || '없음')].concat(bf.notes).join(' / ');
-    const ex = r.xls ? supFindExisting(r) : DB.applicants.find(a => !a._srv && applicantExamType(a) === '신규' && pdfKey(a.company) === pdfKey(r.company) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, ''));
+    const ex = r.xls ? supFindExisting(r) : DB.applicants.find(a => !a._srv && applicantExamType(a) === '신규' && (pdfKey(a.company) === pdfKey(r.company) || (a.regName && pdfKey(a.regName) === pdfKey(r.company))) && String(a.ceo).replace(/\s/g, '') === String(r.ceo).replace(/\s/g, ''));
     const fields = { track: r.track, room: r.room || '', item: r.item || '', phone: r.phone || '', email: r.email || '', apply };
     if(r.no) fields.no = r.no;
     if(r.xls && r.trackAuto) fields.trackAuto = true;
@@ -5947,6 +5947,7 @@ function registerNewPdfIntake(){
     if(r.xls) fields.list = Object.fromEntries(NL_KEYS.map(k => [k, r[k] || '']));   // 심사대상 리스트 열(엑셀)
     if(ex){   // 새 자료에 없는 값(빈칸)으로 기존 내용을 지우지 않음
       Object.keys(fields).forEach(k => { if(fields[k] === '') delete fields[k]; });
+      if(fields.list && ex.list){ const v = ex.review || {}, auto = k => (v.bizSet || {})[k] || (v.bizHand || {})[k] || (v.filled || {})[k]; NL_KEYS.forEach(k => { if(ex.list[k] && (!fields.list[k] || auto(k))) fields.list[k] = ex.list[k]; }); }   // 서류검토에서 채운 칸 유지
       fields.apply = Object.assign({}, ex.apply, Object.fromEntries(Object.entries(apply).filter(([, v]) => v)));
     }
     if(ex){
@@ -6780,7 +6781,7 @@ function ncAutoTrack(founded, o){
 // [키, 이름, 묶음, 너비]
 const NL_COLS = [
   ['aid', '아이디', '신청', 80], ['no', '신청번호', '신청', 66], ['applyAt', '접수일시', '신청', 116], ['company', '회원명(기업명)', '신청', 130],
-  ['kind', '구분', '기업정보', 50], ['corpNo', '법인등록번호', '기업정보', 116], ['founded', '회사설립일', '기업정보', 84], ['age', '업력(공고일)', '기업정보', 78], ['cond', '입주조건', '기업정보', 130], ['field', '업체분류', '기업정보', 84],
+  ['kind', '구분', '기업정보', 50], ['bizNo', '사업자등록번호', '기업정보', 100], ['corpNo', '법인등록번호', '기업정보', 116], ['founded', '회사설립일', '기업정보', 84], ['age', '업력(공고일)', '기업정보', 78], ['cond', '입주조건', '기업정보', 130], ['field', '업체분류', '기업정보', 84],
   ['ceo', '대표자', '대표자', 66], ['birth', '생년월일', '대표자', 84], ['sex', '성별', '대표자', 44], ['ceoPhone', '연락처', '대표자', 122], ['ceoMail', '이메일', '대표자', 150],
   ['staff', '담당자', '담당자', 66], ['staffPos', '직위', '담당자', 72], ['staffPhone', '연락처', '담당자', 122],
   ['phone', '연락처', '연락·주소', 122], ['email', '이메일', '연락·주소', 150], ['addr', '주소', '연락·주소', 240],
@@ -6790,16 +6791,18 @@ const NL_KEYS = ['aid', 'applyAt', 'kind', 'corpNo', 'founded', 'field', 'birth'
 function nlInfo(a){   // 등록된 신청자 → 리스트 한 줄
   const l = a.list || {}, p = a.apply || {}, o = { track: a.track || '', room: a.room || '', no: a.no || '', company: a.company || '', ceo: a.ceo || '', phone: a.phone || '', email: a.email || '', item: a.item || '' };
   NL_KEYS.forEach(k => { o[k] = l[k] || ''; });
-  o.applyAt = o.applyAt || p.applyDate || ''; o.corpNo = o.corpNo || p.corpNo || ''; o.founded = o.founded || p.startDate || ''; o.field = o.field || p.field || ''; o.addr = o.addr || p.addr || '';
+  o.applyAt = o.applyAt || p.applyDate || ''; o.bizNo = p.bizNo || ''; o.corpNo = o.corpNo || p.corpNo || ''; o.founded = o.founded || p.startDate || ''; o.field = o.field || p.field || ''; o.addr = o.addr || p.addr || '';
   const t = ncAutoTrack(o.founded, o); o.age = t.age; o.cond = t.cond;
   return o;
 }
 function nlClassify(r){ const t = ncAutoTrack(r.founded, r); r.track = t.track; r.age = t.age; r.cond = t.cond; r.ageWhy = t.why; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== r.track) r.room = ''; }
 const nlNum = v => { const s = String(v || '').trim(); return !/\d/.test(s) ? '' : /^\d{4,}$/.test(s) ? Number(s).toLocaleString('ko-KR') : s; };   // "백만원"·"$"처럼 단위만 있는 칸은 빈칸
-function nlHead(extraL, extraR){
+const NL_XLS = () => NL_COLS.filter(c => c[0] !== 'bizNo');   // 엑셀 확인 표(사업자등록번호는 서류검토에서 채움)
+function nlHead(extraL, extraR, cols){
+  cols = cols || NL_COLS;
   const g = [];
-  NL_COLS.forEach(c => { const x = g[g.length - 1]; if(x && x[0] === c[2]) x[1]++; else g.push([c[2], 1]); });
-  return `<tr>${extraL.map(h => `<th rowspan="2">${h}</th>`).join('')}${g.map(([n, s]) => `<th colspan="${s}">${n}</th>`).join('')}${extraR.map(h => `<th rowspan="2">${h}</th>`).join('')}</tr><tr>${NL_COLS.map(c => c[0] === 'company' ? `<th class="fz-co">${c[1]}</th>` : `<th>${c[1]}</th>`).join('')}</tr>`;
+  cols.forEach(c => { const x = g[g.length - 1]; if(x && x[0] === c[2]) x[1]++; else g.push([c[2], 1]); });
+  return `<tr>${extraL.map(h => `<th rowspan="2">${h}</th>`).join('')}${g.map(([n, s]) => `<th colspan="${s}">${n}</th>`).join('')}${extraR.map(h => `<th rowspan="2">${h}</th>`).join('')}</tr><tr>${cols.map(c => c[0] === 'company' ? `<th class="fz-co">${c[1]}</th>` : `<th>${c[1]}</th>`).join('')}</tr>`;
 }
 // 확인 표(엑셀에서 읽은 신청자)
 function renderNewXlsResult(box){
@@ -6811,12 +6814,12 @@ function renderNewXlsResult(box){
       <select id="supTrack" style="width:auto;"><option value="">선택</option>${TRACK_ORDER.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
       <button type="button" class="secondary small" onclick="supBulkTrack()">적용</button>
       <label class="muted" style="display:flex;align-items:center;gap:4px;margin:0;font-weight:normal;"><input type="checkbox" id="supAll" style="width:auto;margin:0;"> 이미 지정한 트랙도 바꾸기</label></div>
-    <div class="tbl-freeze fit" id="nlPreScroll"><table class="nl-table"><thead>${nlHead(['등록', '연번', '트랙 구분', '실 구분', '확인'], [])}</thead><tbody>${R.map((r, i) => `<tr>
+    <div class="tbl-freeze fit" id="nlPreScroll"><table class="nl-table"><thead>${nlHead(['등록', '연번', '트랙 구분', '실 구분', '확인'], [], NL_XLS())}</thead><tbody>${R.map((r, i) => `<tr>
       <td><input type="checkbox" data-pi="${i}" data-pk="sel" ${r.sel ? 'checked' : ''} style="width:auto;"></td><td>${i + 1}</td>
       <td><select data-pi="${i}" data-pk="track" style="width:auto;">${['', ...TRACK_ORDER].map(o => `<option value="${o}" ${o === (r.track || '') ? 'selected' : ''}>${o || '-'}</option>`).join('')}</select></td>
       <td>${ncRoomSelect(r.room, r.track, `data-pi="${i}" data-pk="room"`)}</td>
       <td class="pdf-warn" id="pdfWarn_${i}" style="min-width:110px;">${escapeHtml(newPdfWarnText(r))}</td>
-      ${NL_COLS.map(([k, , , w]) => k === 'age' || k === 'cond' ? `<td style="min-width:${w}px;">${escapeHtml(r[k] || '')}</td>` : `<td${k === 'company' ? ' class="fz-co"' : ''}><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w}px;"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${NL_XLS().map(([k, , , w]) => k === 'age' || k === 'cond' ? `<td style="min-width:${w}px;">${escapeHtml(r[k] || '')}</td>` : `<td${k === 'company' ? ' class="fz-co"' : ''}><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w}px;"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="srv-row" style="margin-top:10px;">
       <button type="button" onclick="registerPdfIntake()">✔ 체크한 기업을 접수리스트에 등록</button>
       <button type="button" class="secondary small" onclick="pdfState={recs:[],files:[],blank:[]};renderPdfResult();">지우기</button>
@@ -6840,6 +6843,7 @@ const _renderPdfResult_fz = renderPdfResult;
 renderPdfResult = function(){ fzKeep('nlPreScroll', _renderPdfResult_fz); };
 const _renderApplicantTable_nc = renderApplicantTable;
 renderApplicantTable = function(){
+  nrBizBackfill();
   const up = nlAutoUp();
   fzKeep('applicantScroll', nlDrawTable);
   if(up) try{ renderApplicantOptions(); renderAgg(); }catch(e){}
@@ -6943,7 +6947,7 @@ printRegisteredList = (orig => function(){
   rpOpenPrintWindow('신규 심사대상 리스트', `<div class="sheet agg narrow"><h2>『${escapeHtml(rpSpaceName())}』 입주기업 신규 심사대상 리스트</h2>
     <p class="meta">대상 ${list.length}건 &nbsp;|&nbsp; 출력일 : ${todayStr()}</p>
     <table style="font-size:9.5px;"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${list.map((a, i) => { const o = nlInfo(a); return `<tr><td>${i + 1}</td><td>${a.track}</td><td>${escapeHtml(a.room || '')}</td><td>${j(o.no, o.aid)}</td><td>${escapeHtml(o.applyAt)}</td><td class="left"><b>${escapeHtml(o.company)}</b>${a.item ? '<br>' + escapeHtml(a.item) : ''}</td>
-      <td>${j(o.kind, o.founded, o.age, o.field, o.cond)}</td><td>${j(o.ceo, [o.birth, o.sex].filter(Boolean).join(' '))}</td><td>${j(o.staff, o.staffPos, o.staffPhone)}</td><td class="em">${j(o.phone, o.email)}</td><td class="left">${escapeHtml(o.addr)}</td><td>${j(o.sales, o.exports && '수출 ' + o.exports)}</td><td>${escapeHtml(o.employ)}</td><td>${j(o.ip, o.cert)}</td><td>${escapeHtml(o.invest)}</td></tr>`; }).join('')}</tbody></table>
+      <td>${j(o.kind, o.bizNo, o.founded, o.age, o.field, o.cond)}</td><td>${j(o.ceo, [o.birth, o.sex].filter(Boolean).join(' '))}</td><td>${j(o.staff, o.staffPos, o.staffPhone)}</td><td class="em">${j(o.phone, o.email)}</td><td class="left">${escapeHtml(o.addr)}</td><td>${j(o.sales, o.exports && '수출 ' + o.exports)}</td><td>${escapeHtml(o.employ)}</td><td>${j(o.ip, o.cert)}</td><td>${escapeHtml(o.invest)}</td></tr>`; }).join('')}</tbody></table>
     <div class="rp"><div class="signrow">${rpSign('작성자', '')}${rpSign('확인자', '')}</div></div></div>`, true);
 })(printRegisteredList);
 
@@ -7060,8 +7064,111 @@ function nrAnalyze(a, pages){
   if(docs.apply && !form && docs.apply.pages.length < 2){ docs.apply.blank++; docs.apply.pages = []; docs.apply.ok = 0; }
   const txt = k => cls.filter(c => c.type === k).map(c => c.text).join('\n');
   const et = txt('employ'), ids = new Set((et.match(/\d{6}\s*[-–]\s*[1-4][*＊xX●•\s]{3,}/g) || []).map(s => s.replace(/\s/g, ''))), cm = et.match(/(?:가입자|피보험자|근로자|인원)\s*수?\s*[:：]?\s*(\d{1,3})\s*명/);
-  return { docs, form, found: s1FoundDate(txt('bizreg')) || s1FoundDate(txt('corpreg')) || s1FoundDate(txt('corpreg').replace(/회사성립연월일/g, '회사성립연월일 ')), employ: ids.size || (cm ? Number(cm[1]) : ''),
+  const cert = k => { const l = cls.filter(c => c.type === k && c.state !== 'blank'); return nrBizRead(l.map(c => c.text).join('\n'), k === 'corpreg', l.some(c => c.ocr)); }, biz = cert('bizreg'), corp = cert('corpreg');
+  return { docs, form, biz, corp, found: (biz && biz.founded) || s1FoundDate(txt('bizreg')) || s1FoundDate(txt('corpreg')) || s1FoundDate(txt('corpreg').replace(/회사성립연월일/g, '회사성립연월일 ')), employ: ids.size || (cm ? Number(cm[1]) : ''),
     unknown: cls.filter(c => !c.type || c.type === 'bonusEtc').map(nrWhere), files: Array.from(new Set(pages.map(p => p.file))), pageCount: pages.length, ocr: cls.filter(c => c.ocr).length, noText: pages.filter(p => p.scanned && !p.ocr).length };
+}
+/* ---- 사업자 정보: 사업자등록증(증명)·등기부등본·신청서 → 심사대상 리스트 ----
+   개인 이름으로 등록한 신청자(회원명 = 대표자)는 기업명·구분·사업장 주소까지 바꾸고, 기업명이 있는 신청자는 빈칸만 채움.
+   대표자가 다르거나 번호 인식이 불확실하면 자동으로 바꾸지 않고 담당자가 단추로 적용. 담당자가 고친 칸(bizHand)은 그대로 둠 */
+function nrBizRead(text, corp, ocr){
+  const T = String(text || '').replace(/[：﹕]/g, ':').replace(/[ \t]+/g, ' ');
+  if(!T.trim()) return null;
+  const LB = ['사업자등록번호', '법인등록번호', '주민등록번호', '등록번호', '상호', '법인명', '성명', '대표자', '대표이사', '생년월일', '개업연월일', '개업일', '사업자등록일', '사업장소재지', '사업장주소', '본점소재지', '본점', '사업의종류', '업태', '종목', '발급사유', '발급번호', '공동사업자', '사업자단위과세', '전자세금계산서', '과세유형', '주업종', '공고방법', '1주의금액', '회사성립연월일', '등기번호'].map(pdfSp).join('|');
+  const PAREN = '(?:\\s*\\(\\s*(?:' + ['법인명', '단체명', '상호', '대표자', '성명', '주소', '법인등록번호', '생년월일'].map(pdfSp).join('|') + ')[^)\\n]*\\))?', stop = new RegExp('[\\s\\[(]*(?:' + LB + ')');
+  const val = names => {
+    for(const n of names){
+      const m = T.match(new RegExp('(?:^|[\\s\\[])' + pdfSp(n) + PAREN + '\\s*\\]?\\s*:?[ ]*([^\\n]*)(?:\\n([^\\n]*))?(?:\\n([^\\n]*))?'));
+      if(!m) continue;
+      const cut = s => { s = String(s || ''); const i = s.search(stop); return (i < 0 ? s : s.slice(0, i)).replace(/^[\s:\-]+|[\s:\[(]+$/g, ''); };
+      let v = cut(m[1]), rest = m[2];
+      if(!v && !stop.test(m[1])){ v = cut(m[2]); rest = m[3]; }
+      if(v && (v.match(/\(/g) || []).length > (v.match(/\)/g) || []).length) v += ' ' + cut(rest);   // 괄호 안에서 줄이 바뀐 주소
+      if(v) return v.trim();
+    }
+    return '';
+  };
+  const b = (T.match(/(?:^|\D)(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})(?!\d)/) || []).slice(1), c = (T.match(/(?:^|\D)(\d{6})\s*-\s*(0\d{6})(?!\d)/) || []).slice(1);   // 법인번호 뒷자리는 0으로 시작(주민등록번호와 구분)
+  const d = T.match(new RegExp('(?:' + ['개업연월일', '개업일자', '개업일', '회사성립연월일'].map(pdfSp).join('|') + ')\\s*:?\\s*((?:19|20)\\d{2})\\s*[년.\\-/]\\s*(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})'));
+  let company = val(['상호', '법인명']).slice(0, 50), ceo = '';
+  if(!/[가-힣A-Za-z]/.test(company) || /사업자\s*등록|증명서|번호/.test(company)) company = '';
+  if(corp){ const m = T.match(/(?:대\s*표\s*이\s*사|대\s*표\s*자|사\s*내\s*이\s*사)\s+([가-힣]{2,5})\s+\d{6}/); ceo = m ? m[1] : ''; }
+  else ceo = (val(['성명', '대표자']).replace(/\s*외\s*\d+\s*[명인].*$/, '').replace(/\s/g, '').match(/^[가-힣A-Za-z]{2,30}/) || [''])[0];
+  const o = { bizNo: corp || !b.length ? '' : b.join('-'), corpNo: c.length ? c.join('-') : '', company, ceo, founded: d ? `${d[1]}.${ncP2(d[2])}.${ncP2(d[3])}` : '',
+    addr: val(corp ? ['본점소재지', '본점'] : ['사업장소재지', '사업장주소', '본점소재지']).slice(0, 120), field: corp ? '' : [val(['업태']), val(['종목'])].filter(Boolean).join(' / ').slice(0, 60) };
+  o.kind = corp || o.corpNo || /법인\s*사업자/.test(T) || new RegExp(pdfSp('법인명') + '\\s*\\(\\s*' + pdfSp('단체명')).test(T) || /주식회사|㈜|\(주\)/.test(company) ? '법인' : '개인';
+  if(ocr) o.ocr = true;
+  return o.bizNo || o.corpNo || (corp && o.company) ? o : null;
+}
+const NR_BIZ = [['company', '기업명'], ['bizNo', '사업자등록번호'], ['corpNo', '법인등록번호'], ['kind', '구분'], ['founded', '회사설립일(개업일)'], ['field', '업태·종목(업체분류)'], ['addr', '사업장 주소']];
+const nrPersonal = a => !a.company || pdfKey(a.company) === pdfKey(a.ceo);   // 개인 이름으로 등록한 신청자
+function nrBizPick(a, v){   // 넣은 서류에서 이 신청자의 사업자 정보 고르기
+  const P = Object.values(v.parts || {}), mine = o => !!o.ceo && pdfKey(o.ceo) === pdfKey(a.ceo), best = l => l.find(mine) || l[0];
+  const S = P.map(r => r.form).filter(f => f && f.startType !== '예비창업자' && !f.companyFromName && f.company && /^\d{3}-\d{2}-\d{5}$/.test(f.bizNo || '')), s = best(S);
+  const f = s && { bizNo: s.bizNo, corpNo: /^\d{6}-\d{7}$/.test(s.corpNo || '') ? s.corpNo : '', company: s.company, ceo: s.ceo, founded: s.startDate || '', addr: s.addr || '', field: '', src: '신청서', ocr: !!s.ocr };
+  if(f) f.kind = f.corpNo || /주식회사|㈜|\(주\)/.test(f.company) ? '법인' : '개인';
+  const cert = P.map(r => r.biz).filter(Boolean), c0 = best(cert), g0 = best(P.map(r => r.corp).filter(Boolean));
+  const add = (x, y, name) => { if(!y || (x.bizNo && y.bizNo && x.bizNo !== y.bizNo) || (x.corpNo && y.corpNo && x.corpNo !== y.corpNo) || (x.ceo && y.ceo && pdfKey(x.ceo) !== pdfKey(y.ceo))) return; let n = 0; Object.keys(y).forEach(k => { if(!x[k] && y[k] && k !== 'ocr'){ x[k] = y[k]; n++; } }); if(y.corpNo) x.kind = '법인'; if(n) x.src += '·' + name; };
+  const b = c0 ? Object.assign({ src: '사업자등록증' }, c0) : g0 ? Object.assign({ src: '등기부등본' }, g0) : f ? Object.assign({}, f) : null;
+  if(!b) return null;
+  if(c0) add(b, g0, '등기부등본');
+  if(c0 || g0) add(b, f, '신청서');
+  const o = nlInfo(a), num = x => String(x || '').replace(/\D/g, ''), known = !nrPersonal(a) && pdfKey(a.company) === pdfKey(b.company) || (!!num(b.corpNo) && num(o.corpNo) === num(b.corpNo));
+  b.hold = b.bizNo && b.ocr && !pdfBizNoOk(b.bizNo) ? '스캔 글자 인식으로 읽은 사업자등록번호가 맞지 않음' : mine(b) || known ? '' : b.ceo ? `대표자(${b.ceo})가 신청자(${a.ceo})와 다름` : '서류의 대표자를 읽지 못함';
+  const nos = Array.from(new Set(cert.filter(mine).map(x => x.bizNo).filter(Boolean))); if(nos.length > 1) b.many = nos;
+  return b;
+}
+const nrBizKey = b => b.bizNo || b.corpNo || b.company;
+function nrBizPut(a, k, x){ if(k === 'company') a.company = x; else if(k === 'bizNo') (a.apply = a.apply || {}).bizNo = x; else (a.list = a.list || {})[k] = x; }
+function nrBizRaw(a, k){ return (k === 'company' ? a.company : k === 'bizNo' ? (a.apply || {}).bizNo : (a.list || {})[k]) || ''; }
+function nrApplyBiz(a){
+  const v = a.review, fill = v.filled = v.filled || {}, hand = v.bizHand = v.bizHand || {}, set = v.bizSet || {};
+  // 전에 자동으로 넣은 값을 되돌린 뒤 지금 있는 서류로 다시 넣음(그사이 담당자가 고친 칸은 유지)
+  Object.keys(set).forEach(k => { if(nrBizRaw(a, k) === set[k].now){ nrBizPut(a, k, set[k].was); if(set[k].fill) fill[k] = true; } else hand[k] = true; });
+  v.bizSet = {}; v.bizDiff = []; v.bizV = 1;
+  const b = v.biz = nrBizPick(a, v), all = b && v.bizOk === nrBizKey(b);
+  if(!b || (b.hold && !all)) return;
+  const personal = nrPersonal(a) || !!a.regName, o = nlInfo(a);
+  NR_BIZ.forEach(([k, name]) => {
+    const x = b[k], cur = k === 'company' ? a.company || '' : k === 'bizNo' ? (a.apply || {}).bizNo || '' : o[k];
+    if(!x || hand[k] || cur === x) return;
+    if(cur && !fill[k] && !all && k !== 'bizNo' && !(personal && ['company', 'addr', 'kind'].includes(k))){ if(k === 'company' ? pdfKey(cur) !== pdfKey(x) : ['corpNo', 'kind'].includes(k)) v.bizDiff.push(`${name} ${cur} ↔ 서류 ${x}`); return; }
+    if(k === 'company' && personal && a.company) a.regName = a.company;   // 엑셀의 회원명(다시 넣을 때 같은 신청자로 찾음)
+    v.bizSet[k] = { was: nrBizRaw(a, k), now: x, fill: !!fill[k] }; delete fill[k];
+    nrBizPut(a, k, x);
+  });
+}
+function nrBizText(a){ const s = (a.review || {}).bizSet || {}; return NR_BIZ.filter(([k]) => s[k]).map(([k, n]) => k === 'company' && s[k].was ? `${n} ${s[k].was} → ${s[k].now}` : `${n} ${s[k].now}`); }
+function nrBizNotes(a){
+  const v = a.review || {}, b = v.biz, n = [], t = nrBizText(a), D = v.docs || {}, cert = Object.values(v.parts || {}).some(r => r.biz || r.corp);
+  if(t.length) n.push(`${b ? b.src : '서류'}의 사업자 정보를 심사대상 리스트에 자동 반영: ${t.join(', ')}${b && b.ocr ? ' — 스캔 글자 인식, 원본과 대조하세요' : ''}`);
+  if(b && b.hold && v.bizOk !== nrBizKey(b)) n.push(`사업자 정보를 자동 반영하지 않음 — ${b.hold}. 이 신청자의 서류가 맞으면 "서류 내용으로 적용"을 누르세요`);
+  if((v.bizDiff || []).length) n.push(`리스트와 ${b.src}의 내용이 다름: ${v.bizDiff.join(', ')}`);
+  if(b && b.many) n.push(`사업자등록번호가 여러 개(${b.many.join(', ')}) — 신청한 사업자인지 확인`);
+  if(D.bizreg && D.bizreg.pages.length && !cert) n.push('사업자등록증의 내용을 읽지 못함 — "스캔 쪽 글자 인식"을 켜고 파일을 다시 넣거나 아래 "사업자 정보" 칸에 직접 입력하세요');
+  return n;
+}
+function nrBizPanel(a){
+  const v = a.review || {}, b = v.biz, o = nlInfo(a), s = v.bizSet || {}, can = b && ((b.hold && v.bizOk !== nrBizKey(b)) || (v.bizDiff || []).length);
+  return `<div id="nrBizBox" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;"><b style="font-size:13px;">사업자 정보</b> <span class="muted">사업자등록증·등기부등본·신청서에서 자동 기입 — 고치면 심사대상 리스트에도 바로 반영</span>${can ? ` <button type="button" class="small" id="nrBizOk">서류 내용으로 적용</button>` : ''}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 10px;margin-top:6px;">${NR_BIZ.map(([k, n]) => { const x = o[k] || '', w = s[k] && s[k].was;
+      return `<label style="font-size:12px;margin:0;${k === 'addr' ? 'grid-column:span 2;' : ''}">${n}${s[k] ? ' <span class="badge b-키움">자동</span>' : ''}${k === 'kind' ? `<select data-nrbiz="kind">${['', '개인', '법인'].map(q => `<option value="${q}" ${q === x ? 'selected' : ''}>${q || '-'}</option>`).join('')}</select>` : `<input type="text" data-nrbiz="${k}" value="${escapeHtml(x)}">`}${w ? `<span class="muted">변경 전: ${escapeHtml(w)}</span>` : ''}${can && b[k] && b[k] !== x ? `<span class="pdf-warn">서류: ${escapeHtml(b[k])}</span>` : ''}</label>`; }).join('')}</div></div>`;
+}
+function nrBizEdit(a, k, x){   // 담당자가 직접 고침
+  const v = a.review = a.review || { chk: {}, docs: {}, files: [] }; x = String(x || '').trim();
+  if(k === 'company' && !x){ alert('기업명은 비울 수 없습니다.'); renderEvalForm(); return; }
+  if(k === 'company' && nrPersonal(a) && a.company) a.regName = a.company;
+  if(!nlByHand(a) && !a.trackFromForm) a.trackAuto = true;
+  (v.bizHand = v.bizHand || {})[k] = true; if(v.bizSet) delete v.bizSet[k]; if(v.filled) delete v.filled[k];
+  nrBizPut(a, k, x);
+  if(k === 'bizNo' && x && !nlInfo(a).kind) nrBizPut(a, 'kind', nlInfo(a).corpNo ? '법인' : '개인');
+  if(v.parts) nrRebuild(a);
+  nrAfter();
+}
+function nrBizBackfill(){   // 이미 서류검토한 기업: 보관된 신청서 내용으로 한 번 반영
+  if(currentExamType !== '신규' || !rpStage1Allowed()) return;
+  const l = DB.applicants.filter(a => !a._srv && applicantExamType(a) === '신규' && a.review && a.review.parts && !a.review.bizV);
+  if(l.length){ l.forEach(nrRebuild); saveDB(); }
 }
 // 신청 구분: 예비창업자 / 개인사업자 / 법인사업자
 function nrKind(a){ const v = a.review || {}, o = nlInfo(a); return v.kind || (/법인/.test(o.kind) ? '법인' : /개인/.test(o.kind) ? '개인' : (o.corpNo || /주식회사|㈜|\(주\)/.test(a.company || '')) ? '법인' : (o.founded || (a.apply || {}).bizNo) ? '개인' : '예비'); }
@@ -7077,11 +7184,12 @@ function nrStatusText(a){ const s = nrState(a); if(!s) return '미검토'; retur
 function nrBadge(a){ const s = nrState(a); if(!s) return '<span class="muted">미검토</span>'; const r = a.review.result; return `<span class="${r === '적합' ? 'final-pass' : r === '부적합' ? 'final-fail' : 'final-warn'}">${r || '검토 중'}</span> <span class="muted" title="${escapeHtml(s.miss.length ? '미확인: ' + s.miss.join(', ') : '필수 서류 모두 확인')}">${s.got}/${s.need}</span>`; }
 // 신청서에서 읽은 트랙·실 구분과 빈칸을 심사대상 리스트에 반영
 //  - 리스트의 트랙은 설립일로 자동 분류한 값이므로(빈칸 = 틔움) 신청서에서 고른 실(4인실 → 키움)을 우선, 담당자가 직접 고친 트랙·실은 유지
-function nrApplyForm(a, f, r){
-  const v = a.review, F = v.form || {}, L = a.list = a.list || {}, P = a.apply = a.apply || {}, done = [], fills = [], fill = v.filled = v.filled || {}, hand = nlByHand(a);
+function nrApplyForm(a, f, r, hand){
+  const v = a.review, F = v.form || {}, L = a.list = a.list || {}, P = a.apply = a.apply || {}, done = [], fills = [], fill = v.filled = v.filled || {};
   // 빈칸만 채움(자동으로 채운 칸은 나중에 넣은 서류로 다시 채움)
-  const put = (k, val, name) => { val = String(val || ''); if(!val || L[k] === val || (nlInfo(a)[k] && !fill[k])) return; L[k] = val; fill[k] = true; fills.push(name); };
-  put('founded', r.found || (f.startType === '창업기업' ? f.startDate : ''), '회사설립일');
+  const put = (k, val, name) => { val = String(val || ''); if(!val || L[k] === val || (v.bizHand || {})[k] || (v.bizSet || {})[k] || (nlInfo(a)[k] && !fill[k])) return; L[k] = val; fill[k] = true; fills.push(name); };
+  const held = v.biz && v.biz.hold && v.bizOk !== nrBizKey(v.biz);   // 다른 사람의 서류일 수 있으면 설립일도 쓰지 않음
+  put('founded', (!held && r.found) || (f.startType === '창업기업' ? f.startDate : ''), '회사설립일');
   put('corpNo', /^\d{6}-\d{7}$/.test(f.corpNo || '') ? f.corpNo : '', '법인등록번호');
   if(f.startType && f.startType !== '예비창업자' && /^\d{3}-\d{2}-\d{5}$/.test(f.bizNo || '')) put('kind', nlInfo(a).corpNo ? '법인' : '개인', '기업 구분');
   put('addr', f.addr, '주소'); put('sales', f.sales, '매출액'); put('invest', f.invest, '투자'); put('employ', r.employ || f.employ, '고용인원');
@@ -7128,9 +7236,12 @@ function nrRebuild(a){
     v.form = { room: ncMatchRoom(f.room), track: ncRoomTrack(ncMatchRoom(f.room)) || f.track, startType: f.startType, startDate: f.startDate, field: f.field || '', roomMulti: f.roomMulti || null, bonus: f.bonusKeys, exempt: f.exempt || '', company: f.company, ceo: f.ceo };
     if(!a.item && f.item) a.item = f.item;
     a.apply = a.apply || {};
-    if(!a.apply.bizNo && f.bizNo) a.apply.bizNo = f.bizNo;
+    if(!a.apply.bizNo && f.bizNo && !(v.bizHand || {}).bizNo) a.apply.bizNo = f.bizNo;
   }
-  if(P.length) nrApplyForm(a, f || {}, v);
+  const hand = nlByHand(a);   // 설립일을 채우기 전에 판단(채운 뒤에는 자동 분류한 트랙도 직접 고친 것처럼 보임)
+  nrApplyBiz(a);
+  if(!hand && !a.trackFromForm) a.trackAuto = true;
+  if(P.length) nrApplyForm(a, f || {}, v, hand);
   nrAuto(a);
 }
 function nrDropFile(id, name){
@@ -7186,6 +7297,7 @@ function nrNotes(a){   // 신청 내용과 서류가 맞는지 알림
   const v = a.review || {}, o = nlInfo(a), c = newCall(), n = [], f = v.form || {};
   const room = c && c.rooms && c.rooms.find(r => r.room === a.room);
   if(v.applied && v.applied.length) n.push(`신청서 내용을 심사대상 리스트에 자동 적용: ${v.applied.join(', ')}`);
+  n.push(...nrBizNotes(a));
   if(v.trackHeld && f.track !== a.track) n.push('이미 위원 평가가 있어 트랙을 자동으로 바꾸지 않았습니다');
   if(f.roomMulti) n.push(`신청서에 실 구분이 ${f.roomMulti.length}개 체크됨(${f.roomMulti.join(', ')}) — 신청 기업에 확인 후 선택`);
   if(!a.room) n.push('실 구분을 선택하세요' + (f.room ? ` — 신청서 체크: ${f.room}` : ''));
@@ -7221,7 +7333,7 @@ function nrMatch(name, forms){   // 파일 이름(신청번호·기업명·대�
     if(one(t)) return t[0];
     if(t.length) return null;
   }
-  return one(list.filter(a => pdfKey(a.company).length >= 2 && key.includes(pdfKey(a.company)))) || one(list.filter(a => pdfKey(a.ceo).length >= 3 && key.includes(pdfKey(a.ceo))));
+  return one(list.filter(a => [a.company, a.regName].some(n => pdfKey(n).length >= 2 && key.includes(pdfKey(n))))) || one(list.filter(a => pdfKey(a.ceo).length >= 3 && key.includes(pdfKey(a.ceo))));
 }
 // 서류 안의 글(사업자번호·법인번호·기업명)로 신청자 찾기, byName: 대표자 성명까지
 function nrMatchText(pages, byName){
@@ -7237,8 +7349,8 @@ async function nrHandleFiles(fileList, id){
   const all = Array.from(fileList || []).filter(f => !/^(\.|~\$|Thumbs\.db|desktop\.ini)/i.test(f.name)), files = all.filter(f => /\.(pdf|hwpx?)$/i.test(f.name)), skip = all.length - files.length;
   const log = t => ['nrLog', 'nrLog1'].forEach(x => { const el = $id(x); if(el) el.textContent = t; });
   if(!files.length){ log('PDF 또는 한글(.hwp·.hwpx) 파일을 넣으세요.'); return; }
-  const bad = [], was = {}, L = [];
-  DB.applicants.forEach(a => { was[a.id] = `${a.track}|${a.room || ''}`; });
+  const bad = [], was = {}, name0 = {}, L = [];
+  DB.applicants.forEach(a => { was[a.id] = `${a.track}|${a.room || ''}`; name0[a.id] = a.company; });
   let n = 0;
   for(const f of files){
     const head = `(${++n}/${files.length}) "${f.name}"`;
@@ -7264,7 +7376,7 @@ async function nrHandleFiles(fileList, id){
   nrLast.lost = lost; if($id('nrTarget')) $id('nrTarget').value = '';
   nrAfter();
   const got = Object.keys(by).map(k => DB.applicants.find(x => x.id === k)), chg = got.filter(a => was[a.id] !== `${a.track}|${a.room || ''}`);
-  log(`${got.length ? `✅ ${got.length}개 기업 서류 확인 — ` : "넣은 파일의 기업을 찾지 못했습니다"}${got.slice(0, 8).map(a => `${a.company} ${by[a.id].length}개 파일`).join(', ')}${got.length > 8 ? ' …' : ''}${guess ? ` · 기업명이 없는 ${guess}개 파일은 함께 넣은 기업의 서류로 묶음(확인 필요)` : ''}${chg.length ? ` · 심사대상 리스트에 적용: ${chg.map(a => `${a.company} ${a.track} ${a.room || ''}`.trim()).join(', ')}` : ''}${lost.length ? ` · ⚠ 기업을 찾지 못한 파일 ${lost.length}개(아래에서 지정)` : ''}${skip ? ` · PDF·한글이 아닌 파일 ${skip}개 제외` : ''}${bad.length ? ` · ⚠ 읽지 못함: ${bad.join(' / ')}` : ''}`);
+  log(`${got.length ? `✅ ${got.length}개 기업 서류 확인 — ` : "넣은 파일의 기업을 찾지 못했습니다"}${got.slice(0, 8).map(a => `${a.company} ${by[a.id].length}개 파일`).join(', ')}${got.length > 8 ? ' …' : ''}${guess ? ` · 기업명이 없는 ${guess}개 파일은 함께 넣은 기업의 서류로 묶음(확인 필요)` : ''}${chg.length ? ` · 심사대상 리스트에 적용: ${chg.map(a => `${a.company} ${a.track} ${a.room || ''}`.trim()).join(', ')}` : ''}${got.some(a => name0[a.id] !== a.company) ? ` · 기업명 변경: ${got.filter(a => name0[a.id] !== a.company).map(a => `${name0[a.id]} → ${a.company}`).join(', ')}` : ''}${lost.length ? ` · ⚠ 기업을 찾지 못한 파일 ${lost.length}개(아래에서 지정)` : ''}${skip ? ` · PDF·한글이 아닌 파일 ${skip}개 제외` : ''}${bad.length ? ` · ⚠ 읽지 못함: ${bad.join(' / ')}` : ''}`);
 }
 // 한 기업의 파일들을 파일별로 분석해 넣음(한 번에 넣은 같은 이름의 다른 파일은 번호를 붙임)
 function nrPutFiles(a, items){
@@ -7318,9 +7430,13 @@ function nrDrawList(){
   box.innerHTML = `${lost.length ? `<div class="pdf-warn" style="margin:6px 0;">기업을 찾지 못한 파일 — 직접 지정하세요${lost.length > 1 ? ` &nbsp;<b>모두 한 기업으로</b> <select id="nrAssignAll" onchange="nrAssign('all', this.value)" style="width:auto;"><option value="">기업 선택</option>${opts}</select>` : ''}<br>${lost.map((x, i) => `${escapeHtml(x.name)} → <select onchange="nrAssign(${i}, this.value)" style="width:auto;"><option value="">기업 선택</option>${opts}</select>`).join('<br>')}</div>` : ''}
     <div class="toolbar" style="margin-top:6px;"><h3 style="margin:0;">신청 ${list.length}건 · 검토 완료 ${list.filter(a => a.review && a.review.result).length}건</h3>
       <button type="button" class="secondary small" onclick="nrExport()">📋 제출서류 체크표(엑셀)</button><button type="button" class="secondary small" onclick="nrPrint()">🖨 체크표 출력</button></div>
-    <div class="tbl-freeze fit" id="nrScroll"><table><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th class="fz-co">기업명</th><th>대표자</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>검토 결과</th><th>관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left fz-co">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td>
+    <div class="tbl-freeze fit" id="nrScroll"><table><thead><tr><th>연번</th><th>트랙</th><th>실 구분</th><th class="fz-co">기업명</th><th>대표자</th><th>사업자 정보</th><th>필수 서류</th><th>미확인 서류</th><th>1차 면제</th><th>가점</th><th>검토 결과</th><th>관리</th></tr></thead><tbody>${list.map((a, i) => { const s = nrState(a); return `<tr><td>${i + 1}</td><td><span class="badge b-${a.track}">${a.track}</span></td><td>${escapeHtml(a.room || '-')}</td><td class="left fz-co">${escapeHtml(a.company)}</td><td>${escapeHtml(a.ceo)}</td><td style="font-size:12px;white-space:nowrap;">${nrBizCell(a)}</td>
       <td>${s ? `<b>${s.got}</b>/${s.need}` : '-'}</td><td class="left" style="font-size:12px;">${s ? (s.miss.length ? `<span class="final-fail">${escapeHtml(s.miss.join(', '))}</span>` : '✅ 없음') : '<span class="muted">미검토</span>'}</td><td style="font-size:12px;">${nrExCell(a)}</td><td title="${escapeHtml(nrBonusNames(a).join(', '))}">${sumBonus(a) || '-'}</td><td>${nrBadge(a)}${s && a.review.files && a.review.files.length ? `<br><span class="muted" style="font-size:11px;" title="${escapeHtml(a.review.files.join('\n'))}">파일 ${a.review.files.length}개</span>` : ''}</td><td style="white-space:nowrap;"><button type="button" class="secondary small" data-nrpick="${a.id}" onclick="nrPick('${a.id}')" title="이 줄에 파일·폴더를 끌어다 놓아도 됩니다">📁 파일 추가</button> <button type="button" class="small" onclick="nrGo('${a.id}')">${s ? '확인·수정' : '검토'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
   box.querySelectorAll('[data-nrpick]').forEach(b => nrDrop(b.closest('tr'), f => nrHandleFiles(f, b.dataset.nrpick)));
+}
+function nrBizCell(a){
+  const v = a.review || {}, o = nlInfo(a), k = nrKind(a), hold = v.biz && v.biz.hold && v.bizOk !== nrBizKey(v.biz);
+  return `${k === '예비' ? '<span class="muted">예비창업자</span>' : k}${o.bizNo ? `<br>${escapeHtml(o.bizNo)}` : ''}${hold ? '<br><span class="final-warn">확인 필요</span>' : Object.keys(v.bizSet || {}).length ? `<br><span class="muted" style="font-size:11px;" title="${escapeHtml(nrBizText(a).join('\n'))}">✅ 서류에서 반영</span>` : ''}`;
 }
 function nrExCell(a){
   const l = nrExempt(a); if(l.length) return `<span class="final-pass">면제</span><br><span class="muted">${l.map(x => x.name).join('<br>')}</span>`;
@@ -7353,6 +7469,7 @@ function renderNewReviewForm(a, area){
       <label>실 구분 ${ncRoomSelect(a.room || '', a.track, 'id="nrRoom"')}</label>
       <label>신청 구분 <select id="nrKind" style="width:auto;">${[['예비', '예비창업자'], ['개인', '개인사업자'], ['법인', '법인사업자']].map(([k, t]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <span class="muted">회사설립일 ${escapeHtml(o.founded || '없음')}${o.age ? ` · 업력 ${o.age}` : ''}</span></div>
+    ${nrBizPanel(a)}
     <div class="dropzone" id="nrDrop1" style="margin-top:6px;padding:12px;"><p style="margin:0;">📂 이 기업의 신청서류(PDF·한글, 여러 파일·폴더 가능)를 여기로 끌어다 놓으세요 <span class="muted">(나중에 넣은 파일은 더해지고, 같은 이름은 새것으로 바뀜)</span></p>
       <p class="muted" style="margin:4px 0 0;"><button type="button" class="secondary small" onclick="document.getElementById('nrFile1').click()">파일 선택</button></p><input type="file" id="nrFile1" accept=".pdf,.hwp,.hwpx" multiple style="display:none;"><div id="nrLog1" class="muted"></div></div>
     ${v.files && v.files.length ? `<p class="muted" style="margin:6px 0 0;">파일 ${v.files.length}개: ${v.files.map(f => `<span style="white-space:nowrap;">${escapeHtml(f)} <a href="#" data-nrdel="${escapeHtml(f)}" title="이 파일 빼기" style="color:#c0392b;text-decoration:none;">✕</a></span>`).join(', ')} · ${v.pageCount}쪽${v.ocr ? ` · 글자 인식 ${v.ocr}쪽` : ''}${v.noText ? ` · <span class="pdf-warn">글자 없는 스캔 ${v.noText}쪽은 읽지 않음("스캔 쪽 글자 인식"을 켜고 다시 넣으세요)</span>` : ''}${v.unknown && v.unknown.length ? ` · <span class="pdf-warn">종류를 모르는 쪽: ${escapeHtml(v.unknown.slice(0, 6).join(', '))}${v.unknown.length > 6 ? ' 외 ' + (v.unknown.length - 6) : ''}</span>` : ''} <button type="button" class="secondary small" onclick="nrClear('${a.id}')">분석 지우기</button></p>` : ''}
@@ -7375,6 +7492,8 @@ function renderNewReviewForm(a, area){
   area.querySelectorAll('[data-nrexd]').forEach(el => el.addEventListener('change', () => { ex('tips')[el.dataset.nrexd] = el.value; nrAuto(a); nrAfter(); }));
   $id('nrTrack').addEventListener('change', e => nlSet(a.id, 'track', e.target.value));
   $id('nrRoom').addEventListener('change', e => nlSet(a.id, 'room', e.target.value));
+  area.querySelectorAll('[data-nrbiz]').forEach(el => el.addEventListener('change', () => nrBizEdit(a, el.dataset.nrbiz, el.value)));
+  if($id('nrBizOk')) $id('nrBizOk').addEventListener('click', () => { const r = a.review; r.bizOk = nrBizKey(r.biz); r.bizHand = {}; nrRebuild(a); nrAfter(); });
   $id('nrKind').addEventListener('change', e => { rv().kind = e.target.value; nrAfter(); });
   $id('nrResult').addEventListener('change', e => { rv().result = e.target.value; nrAfter(); });
   $id('nrMemo').addEventListener('change', e => { rv().memo = e.target.value.trim(); saveDB(); renderAgg(); });
