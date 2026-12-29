@@ -5101,6 +5101,20 @@ async function ocrPage(page, opts){
   return { items, alt };
 }
 
+// 글자 조각 정리(신규): 빈칸 대신 들어간 제어문자를 빈칸으로, 글자마다 떨어뜨려 찍은 문서(홈택스 증명서 등)는 좁은 간격을 붙여 낱말로
+function pdfTidyItems(items){
+  items.forEach(it => { it.str = it.str.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u00a0\u200b\ufeff]/g, ' '); });
+  const rows = [];
+  items.filter(it => it.str.trim()).sort((a, b) => b.y - a.y || a.x - b.x).forEach(it => { const r = rows[rows.length - 1]; if(r && Math.abs(r[0].y - it.y) <= Math.max(1.5, it.h * 0.25)) r.push(it); else rows.push([it]); });
+  rows.forEach(r => r.sort((a, b) => a.x - b.x));
+  const gap = (a, b) => b.x - a.x - a.w, one = it => it.str.trim().length === 1; let tight = 0, loose = 0;
+  rows.forEach(r => r.forEach((b, i) => { const a = r[i - 1]; if(!a || !one(a) || !one(b) || !/[가-힣]/.test(a.str + b.str)) return; const g = gap(a, b) / (b.h || 10); if(g < 0.05) tight++; else if(g < 0.35) loose++; }));
+  if(loose < 20 || loose < tight * 1.5) return items;   // 보통 문서는 그대로
+  const out = [];
+  rows.forEach(r => { let cur = null; r.forEach(it => { if(cur && gap(cur, it) < 0.35 * (it.h || 10) && gap(cur, it) > -0.5 * (it.h || 10)){ cur.str += it.str.trim(); cur.w = it.x + it.w - cur.x; } else { cur = Object.assign({}, it, { str: it.str.trim() }); out.push(cur); } }); });
+  return out;
+}
+
 // opts.ocrAll: 스캔 쪽을 모두 인식(기본은 파일마다 첫 번째 스캔 쪽만 — 보통 신청서가 첫 쪽)
 async function pdfExtractPages(file, opts){
   opts = opts || {};
@@ -5112,8 +5126,9 @@ async function pdfExtractPages(file, opts){
   for(let i = 1; i <= doc.numPages; i++){
     const page = await doc.getPage(i);
     const tc = await page.getTextContent();
-    const items = tc.items.filter(it => typeof it.str === 'string').map(it => ({
+    let items = tc.items.filter(it => typeof it.str === 'string').map(it => ({
       str: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0, h: it.height || Math.abs(it.transform[3]) || 10 }));
+    if(opts.smart || currentExamType === '신규') items = pdfTidyItems(items);
     const pg = { no: i, items };
     const few = items.map(it => it.str).join('').replace(/\s/g, '').length;
     if(opts.images && few >= 15 && few < 700) try{ pg.img = (await page.getOperatorList()).fnArray.filter(x => x === lib.OPS.paintImageXObject || x === lib.OPS.paintInlineImageXObject || x === lib.OPS.paintJpegXObject).length; }catch(e){}
@@ -7040,7 +7055,7 @@ var NR_DOCS = [
   { key: 'apply', need: '공통', name: '입주신청서 및 사업계획서', call: /입주신청서/, rx: /입\s*주\s*신\s*청\s*서|사업계획서|입주\s*공간\s*필요성|주요\s*사업계획/, form: 1 },
   { key: 'pledge', need: '공통', name: '평가 기준 및 결과 수락 확약서', call: /결과\s*수락/, rx: /결과\s*수락/, form: 1 },
   { key: 'law', need: '공통', name: '법위반사실(부존재) 여부 확약서', call: /법위반사실\s*\(?부존재/, rx: /법\s*위반\s*사실.{0,14}확약/, form: 1 },
-  { key: 'taxN', need: '공통', name: '국세 완납(납세)증명서', call: /국세/, rx: /국세\s*(완납|납세|납부)|^(?!.*지방세).{0,60}납\s*세\s*증\s*명/ },
+  { key: 'taxN', need: '공통', name: '국세 완납(납세)증명서', call: /국세/, rx: /국세\s*(완납|납세|납부)|^(?!.*지방세).{0,60}납\s*세\s*증\s*명/m },
   { key: 'taxL', need: '공통', name: '지방세 완납(납세)증명서', call: /지방세/, rx: /지방세\s*(완납|납세|납부|세목별)|지방세.{0,20}납\s*세\s*증\s*명/ },
   { key: 'idcard', need: '공통', name: '신분증 사본', call: /신분증/, rx: /신분증|주민등록증|운전면허증|^.{0,30}여권/ },
   { key: 'privacy', need: '공통', name: '개인정보 수집·이용 제공 동의서', call: /개인정보\s*수집/, rx: /개인\s*\(?\s*신?용?\s*\)?\s*정보.{0,20}(동의|수집)/, form: 1 },
@@ -7159,7 +7174,7 @@ function nrBizRead(text, corp, ocr, who){
   const T = String(text || '').replace(/[：﹕]/g, ':').replace(/[‐-―−ー—–]/g, '-').replace(/[ \t]+/g, ' ');
   if(!T.trim()) return null;
   const LB = ['사업자등록번', '법인등록번', '주민등록번', '주민(법인', '등록번호', '상호', '법인명', '성명', '대표자', '대표이사', '생년월일', '개업연월일', '개업일', '사업자등록일', '사업장소재지', '사업장주소', '본점소재지', '본점', '사업의종류', '업태', '종목', '발급사유', '발급번호', '공동사업자', '사업자단위과세', '전자세금계산서', '과세유형', '주업종', '공고방법', '1주의금액', '회사성립연월일', '등기번호'].map(pdfSp).join('|') + '|업종(?!\\s*목)';
-  const PAREN = '(?:\\s*\\(\\s*(?:' + ['법인명', '단체명', '상호', '대표자', '성명', '주소', '법인등록번호', '생년월일'].map(pdfSp).join('|') + ')[^)\\n]*\\))?', stop = new RegExp('[\\s\\[(]*(?:' + LB + ')');
+  const PAREN = '(?:\\s*\\(\\s*(?:' + ['대표유형', '법인명', '단체명', '상호', '대표자', '성명', '주소', '법인등록번호', '생년월일'].map(pdfSp).join('|') + ')[^)\\n]*\\))?', stop = new RegExp('[\\s\\[(]*(?:' + LB + ')');
   const val = names => {
     for(const n of names){
       const m = T.match(new RegExp('(?:^|[\\s\\[(])' + pdfSp(n) + PAREN + '\\s*[\\])]?\\s*[:;]*[ ]*([^\\n]*)(?:\\n([^\\n]*))?(?:\\n([^\\n]*))?(?:\\n([^\\n]*))?'));
@@ -7174,19 +7189,25 @@ function nrBizRead(text, corp, ocr, who){
     }
     return '';
   };
+  // 칸 이름이 칸 가운데에 있어 값이 윗줄에 나오는 표(홈택스 사업자등록증명의 업태·종목)
+  const above = n => {
+    const L = T.split('\n').map(s => s.trim()), at = L.findIndex(s => s.replace(/\s/g, '') === n), v = [], lab = new RegExp('^[\\s\\[(]*(?:' + LB + ')');
+    for(let i = at - 1; at > 0 && i >= 0 && v.length < 3; i--){ if(!L[i] || lab.test(L[i]) || /\d{4}\s*년/.test(L[i])) break; v.unshift(L[i]); }
+    return Array.from(new Set(v.join(' ').split('/').map(s => s.trim()).filter(Boolean))).join('/');
+  };
   const b = (T.match(/(?:^|\D)(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})(?!\d)/) || (ocr && T.match(/등\s*록\s*번\s*호\D{0,8}(\d{3})\D{0,3}(\d{2})\D{0,3}(\d{5})(?!\d)/)) || []).slice(1), c = (T.match(/(?:^|\D)(\d{6})\s*-\s*(0\d{6})(?!\d)/) || []).slice(1);   // 법인번호 뒷자리는 0으로 시작(주민등록번호와 구분)
   const d = T.match(new RegExp('(?:' + ['개업연월일', '개업일자', '개업일', '회사성립연월일'].map(pdfSp).join('|') + ')\\s*:?\\s*((?:19|20)\\d{2})\\s*[년.\\-/]\\s*(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})'));
   const okName = s => /[가-힣]{2}|[A-Za-z]{2}/.test(s) && !/[\[\]{}|=_*<>\\]|합니다|주민|등록번|생년월/.test(s);
   let company = (['상호', '법인명'].map(n => val([n])).find(s => s && (!ocr || okName(s))) || '').slice(0, 50), ceo = '';
   if(!/[가-힣A-Za-z]/.test(company) || /사업자\s*등록|증명서|번호/.test(company)) company = '';
   if(corp){ const m = T.match(/(?:대\s*표\s*이\s*사|대\s*표\s*자|사\s*내\s*이\s*사)\s+([가-힣]{2,5})\s+\d{6}/); ceo = m ? m[1] : ''; }
-  else ceo = (val(['성명', '대표자']).replace(/\s*외\s*\d+\s*[명인].*$/, '').replace(/\s/g, '').match(/^[가-힣A-Za-z]{2,30}/) || [''])[0];
+  else ceo = (val(['대표자성명', '성명', '대표자']).replace(/\s*외\s*\d+\s*[명인].*$/, '').replace(/\s/g, '').match(/^[가-힣A-Za-z]{2,30}/) || [''])[0];
   if(/합니다|증명/.test(ceo) || (ocr && !/^[가-힣]{2,5}$|^[A-Za-z]{4,}$/.test(ceo))) ceo = '';
   if(/^(주민|법인|생년|등록|번호|대표|성명|사업|상호|개업)/.test(ceo) && !(who && pdfKey(who) === pdfKey(ceo))) ceo = '';
   // 대표자 칸을 못 읽었거나 뒤에 다른 글이 붙었으면 신청자 이름이 서류에 있는지로 확인
   const w0 = pdfKey(who); if(w0.length >= 2 && ceo !== who && (!ceo || pdfKey(ceo).startsWith(w0)) && new RegExp('(?:^|[^가-힣])' + pdfSp(w0) + '(?![가-힣])', 'i').test(T)) ceo = who;
   const o = { bizNo: corp || !b.length ? '' : b.join('-'), corpNo: c.length ? c.join('-') : '', company, ceo, founded: d ? `${d[1]}.${ncP2(d[2])}.${ncP2(d[3])}` : '',
-    addr: val(corp ? ['본점소재지', '본점'] : ['사업장소재지', '사업장주소', '본점소재지']).slice(0, 120), field: corp ? '' : Array.from(new Set([val(['업태']), val(['종목'])])).filter(Boolean).join(' / ').slice(0, 60) };
+    addr: val(corp ? ['본점소재지', '본점'] : ['사업장소재지', '사업장주소', '본점소재지']).slice(0, 120), field: corp ? '' : Array.from(new Set([above('업태') || val(['업태']), above('종목') || val(['종목'])])).filter(Boolean).join(' / ').slice(0, 100) };
   o.kind = corp || o.corpNo || /법인\s*사업자/.test(T) || new RegExp(pdfSp('법인명') + '\\s*\\(\\s*' + pdfSp('단체명')).test(T) || /주식회사|㈜|\(주\)/.test(company) ? '법인' : '개인';
   if(ocr) o.ocr = true;
   return o.bizNo || o.corpNo || (corp && o.company) ? o : null;
