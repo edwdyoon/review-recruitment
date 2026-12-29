@@ -621,10 +621,10 @@
     <h2>📎 신규 서류검토 (담당자)</h2>
     <p class="hint">등록한 심사대상의 신청서류 PDF를 넣으면 <b>제출서류를 자동으로 확인</b>해 표시합니다. <b>한 기업의 서류가 여러 파일</b>이면 ① 기업을 고르고 모두 넣기 ② 아래 표의 "📁 파일 추가" ③ 기업명 폴더째 넣기(여러 기업 폴더를 한 번에 가능) 중 편한 방법을 쓰세요. "자동으로 기업 찾기"는 폴더·파일 이름과 서류 내용으로 기업을 찾습니다. 나중에 넣은 파일은 더해지고, 같은 이름의 파일은 새것으로 바뀝니다. 기업별 확인·수정은 <b>"② 위원 평가 입력" → 평가 회차 "서류검토(담당자)"</b>에서 합니다. PDF는 이 브라우저 안에서만 읽습니다.</p>
     <div class="dropzone" id="nrDrop">
-      <p>📂 신청서류 PDF·한글 파일 또는 <b>기업별 폴더</b>를 여기로 끌어다 놓으세요</p>
+      <p>📂 신청서류 PDF·한글·사진(JPG·PNG) 파일 또는 <b>기업별 폴더</b>를 여기로 끌어다 놓으세요</p>
       <p class="muted">어느 기업 서류인가요? <select id="nrTarget" style="width:auto;max-width:320px;"><option value="">자동으로 기업 찾기</option></select> <button type="button" class="secondary small" onclick="nrPick('')">파일 선택(여러 개)</button> <button type="button" class="secondary small" onclick="document.getElementById('nrDir').click()">폴더 선택</button></p>
       <input type="file" id="nrDir" webkitdirectory multiple style="display:none;">
-      <input type="file" id="nrFile" accept=".pdf,.hwp,.hwpx" multiple style="display:none;">
+      <input type="file" id="nrFile" accept=".pdf,.hwp,.hwpx,.jpg,.jpeg,.png,.bmp" multiple style="display:none;">
       <div id="nrLog" class="muted"></div>
     </div>
     <label class="muted" style="display:flex;align-items:center;gap:6px;margin:4px 0 0;font-weight:normal;"><input type="checkbox" id="nrOcr" checked style="width:auto;margin:0;"> 스캔(그림) 쪽 글자 인식 — 쪽당 10초 안팎. 끄면 빠르지만 스캔한 증명서는 종류를 알 수 없습니다</label>
@@ -1773,7 +1773,7 @@ function parseXlsWorkbook(buffer){
    생년월일·성별 등 심사에 쓰지 않는 개인정보는 가져오지 않음 */
 // 가져오는 열 = "서식_심사대상리스트"의 노란색 열. 상태는 저장하지 않고 신청취소 등을 가려내는 데만 씀
 const SUP_HEADS = { aid: '아이디', no: '신청번호', company: '회원명', applyAt: '접수일시', phone: '연락처', addr: '주소', email: '이메일주소', ceo: '대표자', field: '업체분류', staff: '담당자', staffPhone: '담당자연락처',
-  sales: '매출액', exports: '수출액', employ: '고용인원', ip: '지식재산권', cert: '인증', invest: '투자성과', kind: '기업정보(구분)', corpNo: '기업정보(법인등록번호(법인))', founded: '기업정보(회사설립일)',
+  sales: '매출액', exports: '수출액', employ: '고용인원', ip: '지식재산권', cert: '인증', invest: '투자성과', kind: '기업정보(구분)', bizNo: '사업자번호', corpNo: '기업정보(법인등록번호(법인))', founded: '기업정보(회사설립일)',
   birth: '대표자정보(생년월일)', sex: '대표자정보(성별)', ceoPhone: '대표자정보(연락처)', ceoMail: '대표자정보(이메일)', staffPos: '담당자정보(직위)', birth2: '개인정보(생년월일)', sex2: '개인정보(성별)', _status: '상태' };
 function supHeaderIndex(rows){
   return rows.findIndex(row => { const v = Object.keys(row).map(k => norm(row[k])); return v.includes(SUP_HEADS.no) && v.includes(SUP_HEADS.company); });
@@ -1801,12 +1801,13 @@ function supRecsFromRows(rows){
     ['sales', 'exports', 'employ', 'ip', 'cert', 'invest'].forEach(k => { r[k] = k === 'cert' || k === 'invest' ? r[k] : nlNum(r[k]); });
     ['ceoPhone', 'staffPhone', 'phone'].forEach(k => { r[k] = r[k].replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3'); });
     r.corpNo = r.corpNo.replace(/^(\d{6})(\d{7})$/, '$1-$2');
+    r.bizNo = r.bizNo.replace(/\s/g, '').replace(/^(\d{3})-?(\d{2})-?(\d{5})$/, '$1-$2-$3');
     nlClassify(r); r.trackAuto = true;
     const ex = supFindExisting(r);
     if(ex){   // 이미 등록한 신청자: 담당자가 채운 값을 보여 주고, 접수번호까지 있으면 다시 등록하지 않게 체크 해제
       ['track', 'room', 'item', 'phone', 'email'].forEach(k => { if(ex[k]) r[k] = ex[k]; });
       r.trackAuto = false; { const t = ncAutoTrack(r.founded, r); r.age = t.age; r.cond = t.cond; }
-      if(ex.no){ r.already = true; r.sel = false; }
+      if(ex.no){ r.already = true; r.sel = !!r.bizNo && !nlInfo(ex).bizNo; }   // 등록된 기업에 없던 사업자번호가 있으면 체크해 둠
       const t = ncAutoTrack(r.founded, r);   // 새 자료의 실적이 위 트랙 기준을 채우면 등록된 기업도 바꿈
       if(nlUp(t, ex.track) && !nlByHand(ex) && !ex.trackFromForm && !(ex.room && ex.roomByHand) && !DB.evaluations.some(e => e.applicantId === ex.id)){ r.track = t.track; r.trackAuto = true; r.sel = true; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== r.track) r.room = ''; }
     }
@@ -5026,6 +5027,62 @@ function ocrItems(data, H){
     return data.lines.map(l => ({ str: String(l.text || '').replace(/\n/g, ' ').trim(), x: l.bbox.x0, y: H - l.bbox.y0, w: l.bbox.x1 - l.bbox.x0, h: Math.max(10, l.bbox.y1 - l.bbox.y0) })).filter(it => it.str);
   return String(data.text || '').split('\n').filter(s => s.trim()).map((s, i) => ({ str: s, x: 0, y: 100000 - i * 40, w: s.length * 20, h: 30 }));
 }
+// 서류 사진·스캔용: 보통 방식으로 한글이 거의 안 읽히면 원래 그림(어두운 사진) → 돌린 그림(옆으로 누운 서류) 순으로 다시 읽음
+function ocrTurn(c, deg, k){
+  const s = deg % 180 !== 0, o = document.createElement('canvas'); o.width = Math.round((s ? c.height : c.width) * k); o.height = Math.round((s ? c.width : c.height) * k);
+  const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.translate(o.width / 2, o.height / 2); x.rotate(deg * Math.PI / 180); x.scale(k, k); x.drawImage(c, -c.width / 2, -c.height / 2);
+  return o;
+}
+// 사업자등록증·등기부로 보이는 쪽은 다른 방식으로도 읽어 결과에 alts로 붙임(칸마다 맞는 값을 고르는 데 씀)
+async function ocrSmart(c){
+  c = ocrFlat(c);
+  const l = await ocrSmart1(c), T = l.map(i => i.str).join('').replace(/\s/g, ''), hit = [/사업자/, /등록번호/, /개업/, /사업장|소재지/, /업태|종목/, /세무서장/, /법인명|단체명/, /등기사항|등기번호/].filter(r => r.test(T)).length;
+  if(hit < 2 || !/개업|사업장|소재지|업태|종목|등기|단체명/.test(T) || /입주신청서|체크리스트|납세증명|완납증명|과세표준증명|원천징수/.test(T)) return l;
+  const w = await ocrWorker(), src = l.src || c, prep = ocrPrepCanvas(ocrTurn(src, 0, 1)), small = ocrTurn(src, 0, 0.7);
+  l.alts = [];
+  for(const [q, psm] of [[src, '3'], [prep, '6'], [prep, '11'], [small, '3']]) try{ await w.setParameters({ tessedit_pageseg_mode: psm }); l.alts.push(ocrItems((await w.recognize(q)).data, q.height)); }catch(e){}
+  return l;
+}
+function ocrInk(c){   // 글자가 있는 그림인지(빈 쪽이면 돌려 읽지 않음): 어두운 점의 비율
+  const s = ocrTurn(c, 0, Math.min(1, 300 / Math.max(c.width, c.height))), p = s.getContext('2d').getImageData(0, 0, s.width, s.height).data; let n = 0, sum = 0;
+  for(let i = 0; i < p.length; i += 4) sum += p[i]; const mean = sum / (p.length / 4);
+  for(let i = 0; i < p.length; i += 4) if(p[i] < mean - 25) n++;
+  return n / (p.length / 4);
+}
+function ocrFlat(c){   // 어두운 사진·그림자: 주변 배경 밝기로 나누어 종이를 희게
+  const a = ocrTurn(c, 0, 300 / Math.max(c.width, c.height)), pa = a.getContext('2d').getImageData(0, 0, a.width, a.height).data; let sum = 0; for(let i = 0; i < pa.length; i += 4) sum += pa[i];
+  if(sum / (pa.length / 4) > 215) return c;
+  const bg = ocrTurn(ocrTurn(c, 0, 30 / Math.max(c.width, c.height)), 0, 1), o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
+  const x = o.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(bg, 0, 0, o.width, o.height);
+  const b = x.getImageData(0, 0, o.width, o.height).data, d = c.getContext('2d').getImageData(0, 0, c.width, c.height), p = d.data;
+  for(let i = 0; i < p.length; i += 4){ const g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2], q = Math.max(20, 0.299 * b[i] + 0.587 * b[i + 1] + 0.114 * b[i + 2]); p[i] = p[i + 1] = p[i + 2] = Math.min(255, g / q * 265); }
+  x.putImageData(d, 0, 0);
+  return o;
+}
+async function ocrSmart1(c){
+  const w = await ocrWorker(); await w.setParameters({ tessedit_pageseg_mode: '3' });
+  const read = async q => ocrItems((await w.recognize(q)).data, q.height), txt = l => l.map(i => i.str).join('').replace(/\s/g, ''), WORDS = /등록|번호|증명|성명|대표|상호|사업|주소|소재지|발급|확인|신청|년|월|일/g;
+  const score = l => { const t = txt(l); return (t.match(/[가-힣]/g) || []).length + 20 * (t.match(WORDS) || []).length; }, GOOD = 120;
+  const side = l => { const t = l.filter(i => i.str.replace(/\s/g, '').length >= 6); return t.length > 1 && t.filter(i => i.h > i.w).length > t.length / 2; };   // 줄이 세로로 섬 = 옆으로 누운 서류
+  let best = await read(ocrPrepCanvas(ocrTurn(c, 0, 1))), s = score(best);
+  if(side(best)){
+    const [a, b] = [await read(ocrTurn(c, 90, 0.6)), await read(ocrTurn(c, 270, 0.6))], t = ocrTurn(c, score(a) >= score(b) ? 90 : 270, 1);
+    best = await read(ocrPrepCanvas(ocrTurn(t, 0, 1))); best.src = t; return best;
+  }
+  if(s >= GOOD) return best;
+  const raw = await read(c), s1 = score(raw); if(s1 > s){ best = raw; s = s1; }
+  if(s >= GOOD || ocrInk(c) < 0.01) return best;
+  let top = 0, turn = 0;
+  for(const d of [90, 270, 180]){ const q = score(await read(ocrTurn(c, d, Math.min(1, 1400 / Math.max(c.width, c.height))))); if(q > top){ top = q; turn = d; } if(q >= GOOD) break; }
+  if(top > s * 1.5 && turn){ const t = ocrTurn(c, turn, 1), l = await read(ocrPrepCanvas(ocrTurn(t, 0, 1))); best = score(l) >= top * 0.7 ? l : await read(t); best.src = t; }
+  return best;
+}
+async function ocrPicture(blob){   // 그림 파일·한글에 붙인 그림 → 글자 조각
+  let b; try{ b = await createImageBitmap(blob); }catch(e){ throw new Error('그림을 열 수 없습니다(JPG·PNG로 저장해 넣으세요).'); }
+  const k = Math.min(3, 2480 / Math.min(b.width, b.height * 1.42), 3600 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); b.close && b.close();
+  return ocrSmart(c);
+}
 // opts.dual: 신청서 쪽은 두 가지 방식으로 읽음 — 표 칸을 세로 단으로 읽는 방식(제목·칸 이름을 덜 놓침) + 기본 방식
 //   돌려주는 값: { items, alt } — alt는 두 번째 방식 결과(칸마다 더 맞는 값을 고르는 데 씀)
 async function ocrPage(page, opts){
@@ -5035,6 +5092,7 @@ async function ocrPage(page, opts){
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: cx, viewport: vp }).promise;
+  if(opts.smart) return { items: await ocrSmart(c) };
   ocrPrepCanvas(c);
   const w = await ocrWorker();
   const read = async psm => { await w.setParameters({ tessedit_pageseg_mode: psm }); return ocrItems((await w.recognize(c)).data, c.height); };
@@ -5060,7 +5118,9 @@ async function pdfExtractPages(file, opts){
     const few = items.map(it => it.str).join('').replace(/\s/g, '').length;
     if(opts.images && few >= 15 && few < 700) try{ pg.img = (await page.getOperatorList()).fnArray.filter(x => x === lib.OPS.paintImageXObject || x === lib.OPS.paintInlineImageXObject || x === lib.OPS.paintJpegXObject).length; }catch(e){}
     // opts.forceOcr: 앞 N쪽은 글자 정보가 있어도 다시 인식(스캐너가 넣은 깨진 글자 정보 때문에 신청서를 못 찾은 경우)
-    if(items.map(it => it.str).join('').replace(/\s/g, '').length < 15 || (opts.forceOcr && i <= opts.forceOcr)){
+    // 글자 정보가 깨진 쪽(한글이 거의 없음)도 그림으로 보고 인식
+    const broken = !!opts.smart && few >= 15 && few < 1500 && (items.map(it => it.str).join('').match(/[가-힣]/g) || []).length < 8;
+    if(few < 15 || broken || (opts.forceOcr && i <= opts.forceOcr)){
       pg.scanned = true;
       // opts.ocrUntil: 신청서 쪽을 찾을 때까지 앞에서부터 인식(최대 opts.ocrMax쪽) — 신규는 체크리스트 다음 쪽에 신청서가 있음
       if(opts.images) try{   // 그림이 있는 쪽인지(서식 표지에 증명서를 그림으로 붙인 경우 확인용)
@@ -5069,13 +5129,18 @@ async function pdfExtractPages(file, opts){
       const want = !opts.noOcr && (opts.ocrAll || (opts.forceOcr && i <= opts.forceOcr) || (opts.ocrUntil ? (!found && scannedSeen < (opts.ocrMax || 6)) : scannedSeen === 0));
       if(want){
         if(opts.onOcr) opts.onOcr(i, doc.numPages);
-        const o = await ocrPage(page, { dual: !!opts.ocrDual && !found });
-        pg.items = o.items;
+        const o = await ocrPage(page, { dual: !!opts.ocrDual && !found, smart: !!opts.smart });
+        if(o.items.alts) pg.alts = o.items.alts;
+        pg.items = broken && o.items.map(it => it.str).join('').length < 15 ? items : o.items;
         if(o.alt) pg.itemsAlt = o.alt;
         pg.ocr = true;
         if(opts.ocrUntil && opts.ocrUntil(pg.items)) found = true;
       }
       scannedSeen++;
+    } else if(pg.img && !opts.noOcr && opts.picOcr && opts.picOcr(items)){   // 서식 표지에 증명서를 그림으로 붙인 쪽: 표지 글 아래에 인식한 글을 이어 붙임
+      if(opts.onOcr) opts.onOcr(i, doc.numPages);
+      const o = await ocrPage(page, { smart: true }), low = Math.min(...items.map(it => it.y)), hi = Math.max(0, ...o.items.map(it => it.y));
+      pg.items = items.concat(o.items.map(it => Object.assign({}, it, { y: low - 50 - (hi - it.y) }))); pg.pic = true; if(o.items.alts) pg.alts = o.items.alts;
     }
     pages.push(pg);
     page.cleanup && page.cleanup();
@@ -5669,7 +5734,12 @@ async function hwpxToLines(buffer, pics){
         const n = ch.localName;
         if(n === 'p'){ const c = { s: '' }; walk(ch, c); if(c.s.trim()) lines.push(c.s); }
         else if(n === 'lineBreak'){ if(cur){ if(cur.s.trim()) lines.push(cur.s); cur.s = ''; } }
-        else if(n === 'pic' && pics){ lines.push(HWP_PIC); walk(ch, null); }
+        else if(n === 'pic' && pics){
+          lines.push(HWP_PIC); const im = Array.from(ch.getElementsByTagName('*')).find(q => q.getAttribute('binaryItemIDRef')), id = im ? im.getAttribute('binaryItemIDRef') : '';
+          const en = id && entries.find(q => /^BinData\//i.test(q.name) && q.name.replace(/^.*\//, '').replace(/\.[^.]+$/, '').toLowerCase() === id.toLowerCase());
+          (lines.pics = lines.pics || []).push(en ? async () => new Blob([await readZipEntryData(buffer, en)]) : null);
+          walk(ch, null);
+        }
         else if(n === 'tab' || n === 'fwSpace' || n === 'nbSpace'){ if(cur) cur.s += ' '; }
         else if(n === 'tbl' || n === 'subList' || n === 'drawText'){ if(cur && cur.s.trim()){ lines.push(cur.s); cur.s = ''; } walk(ch, null); }
         else walk(ch, cur);
@@ -5725,6 +5795,16 @@ async function hwpInflate(bytes){
   const out = new Uint8Array(n); let p = 0; parts.forEach(v => { out.set(v, p); p += v.length; });
   return out;
 }
+// .hwp에 붙인 그림: 문서 정보의 n번째 그림 자료 → BinData 저장소의 파일
+async function hwpPicture(cf, n, zip){
+  const di = cf.find(cf.root, 'DocInfo'), bd = cf.find(cf.root, 'BinData'); if(!di || !bd) return null;
+  let b = cf.read(di); if(zip) b = await hwpInflate(b);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), ids = [];
+  for(let p = 0; p + 4 <= b.length;){ const h = dv.getUint32(p, true); p += 4; let size = h >>> 20; if(size === 0xFFF){ size = dv.getUint32(p, true); p += 4; } if((h & 0x3FF) === 18) ids.push((dv.getUint16(p, true) & 15) === 1 ? dv.getUint16(p + 2, true) : 0); p += size; }
+  const id = ids[n - 1], f = id && cf.kids(bd).find(d => new RegExp('^BIN0*' + id.toString(16) + '\\.', 'i').test(d.name)); if(!f) return null;
+  const raw = cf.read(f), pic = u => (u[0] === 0xFF && u[1] === 0xD8) || (u[0] === 0x89 && u[1] === 0x50) || (u[0] === 0x42 && u[1] === 0x4D) || (u[0] === 0x47 && u[1] === 0x49);
+  return new Blob([pic(raw) ? raw : await hwpInflate(raw)]);
+}
 async function hwpToLines(buffer, pics){
   const cf = hwpCfb(buffer);
   const fh = cf.find(cf.root, 'FileHeader');
@@ -5744,7 +5824,7 @@ async function hwpToLines(buffer, pics){
       const h = dv.getUint32(p, true); p += 4;
       const tag = h & 0x3FF; let size = h >>> 20;
       if(size === 0xFFF){ size = dv.getUint32(p, true); p += 4; }
-      if(tag === 85 && pics) lines.push(HWP_PIC);
+      if(tag === 85 && pics){ lines.push(HWP_PIC); const n = size >= 73 ? dv.getUint16(p + 71, true) : 0; (lines.pics = lines.pics || []).push(n ? () => hwpPicture(cf, n, !!(props & 1)) : null); }
       if(tag === 67){   // 문단 글(HWPTAG_PARA_TEXT)
         let s = '';
         for(let i = 0; i + 1 < size;){
@@ -5773,16 +5853,16 @@ async function hwpExtractPages(file){
 // 신규 서류검토용: 한글 문서는 쪽 구분이 없으므로 "【제○호 서식】" 표지마다 나눔
 async function hwpExtractParts(file){
   const buf = await file.arrayBuffer(), lines = /\.hwpx$/i.test(file.name) ? await hwpxToLines(buf, true) : await hwpToLines(buf, true);
-  const parts = [{ sec: '', l: [], img: 0 }];
+  const parts = [{ sec: '', l: [], img: 0, pics: [] }], got = (lines.pics || []).slice();
   lines.forEach(s => {
-    if(s === HWP_PIC){ parts[parts.length - 1].img++; return; }
+    if(s === HWP_PIC){ const q = parts[parts.length - 1], g = got.shift(); q.img++; if(g) q.pics.push(g); return; }
     const m = s.match(/^\s*【\s*((?:제\s*\d+\s*호\s*서식|서식\s*\d+|별도\s*서식|별표\s*\d*)[^】]*)】/);
-    if(m) parts.push({ sec: m[1].replace(/\s+/g, ' ').trim(), l: [], img: 0 });
+    if(m) parts.push({ sec: m[1].replace(/\s+/g, ' ').trim(), l: [], img: 0, pics: [] });
     parts[parts.length - 1].l.push(s);
   });
   const out = parts.filter(p => p.l.length || p.img);
   if(!out.length) throw new Error('한글 문서에서 글을 찾지 못했습니다.');
-  return out.map((p, k) => ({ no: k + 1, sec: p.sec || '첫 부분', hwp: true, img: p.img, items: p.l.map((s, i) => ({ str: s.replace(/[ 　]/g, ' '), x: 0, y: 1e7 - i * 20, w: s.length * 10, h: 10 })) }));
+  return out.map((p, k) => ({ no: k + 1, sec: p.sec || '첫 부분', hwp: true, img: p.img, pics: p.pics, items: p.l.map((s, i) => ({ str: s.replace(/[ 　]/g, ' '), x: 0, y: 1e7 - i * 20, w: s.length * 10, h: 10 })) }));
 }
 // 서식만 있고 채우지 않은 신청서(연장·승급 신청서를 한 파일에 둔 경우 다른 쪽)
 function pdfIsEmptyForm(r){
@@ -6787,22 +6867,20 @@ const NL_COLS = [
   ['phone', '연락처', '연락·주소', 122], ['email', '이메일', '연락·주소', 150], ['addr', '주소', '연락·주소', 240],
   ['sales', '매출액', '기업 실적', 84], ['exports', '수출액', '기업 실적', 70], ['employ', '고용인원', '기업 실적', 56], ['ip', '지식재산권', '기업 실적', 64], ['cert', '인증', '기업 실적', 64], ['invest', '투자성과', '기업 실적', 70],
 ];
-const NL_KEYS = ['aid', 'applyAt', 'kind', 'corpNo', 'founded', 'field', 'birth', 'sex', 'ceoPhone', 'ceoMail', 'staff', 'staffPos', 'staffPhone', 'addr', 'sales', 'exports', 'employ', 'ip', 'cert', 'invest'];
+const NL_KEYS = ['aid', 'applyAt', 'kind', 'bizNo', 'corpNo', 'founded', 'field', 'birth', 'sex', 'ceoPhone', 'ceoMail', 'staff', 'staffPos', 'staffPhone', 'addr', 'sales', 'exports', 'employ', 'ip', 'cert', 'invest'];
 function nlInfo(a){   // 등록된 신청자 → 리스트 한 줄
   const l = a.list || {}, p = a.apply || {}, o = { track: a.track || '', room: a.room || '', no: a.no || '', company: a.company || '', ceo: a.ceo || '', phone: a.phone || '', email: a.email || '', item: a.item || '' };
   NL_KEYS.forEach(k => { o[k] = l[k] || ''; });
-  o.applyAt = o.applyAt || p.applyDate || ''; o.bizNo = p.bizNo || ''; o.corpNo = o.corpNo || p.corpNo || ''; o.founded = o.founded || p.startDate || ''; o.field = o.field || p.field || ''; o.addr = o.addr || p.addr || '';
+  o.applyAt = o.applyAt || p.applyDate || ''; o.bizNo = p.bizNo || o.bizNo || ''; o.corpNo = o.corpNo || p.corpNo || ''; o.founded = o.founded || p.startDate || ''; o.field = o.field || p.field || ''; o.addr = o.addr || p.addr || '';
   const t = ncAutoTrack(o.founded, o); o.age = t.age; o.cond = t.cond;
   return o;
 }
 function nlClassify(r){ const t = ncAutoTrack(r.founded, r); r.track = t.track; r.age = t.age; r.cond = t.cond; r.ageWhy = t.why; if(r.room && ncRoomTrack(r.room) && ncRoomTrack(r.room) !== r.track) r.room = ''; }
 const nlNum = v => { const s = String(v || '').trim(); return !/\d/.test(s) ? '' : /^\d{4,}$/.test(s) ? Number(s).toLocaleString('ko-KR') : s; };   // "백만원"·"$"처럼 단위만 있는 칸은 빈칸
-const NL_XLS = () => NL_COLS.filter(c => c[0] !== 'bizNo');   // 엑셀 확인 표(사업자등록번호는 서류검토에서 채움)
-function nlHead(extraL, extraR, cols){
-  cols = cols || NL_COLS;
+function nlHead(extraL, extraR){
   const g = [];
-  cols.forEach(c => { const x = g[g.length - 1]; if(x && x[0] === c[2]) x[1]++; else g.push([c[2], 1]); });
-  return `<tr>${extraL.map(h => `<th rowspan="2">${h}</th>`).join('')}${g.map(([n, s]) => `<th colspan="${s}">${n}</th>`).join('')}${extraR.map(h => `<th rowspan="2">${h}</th>`).join('')}</tr><tr>${cols.map(c => c[0] === 'company' ? `<th class="fz-co">${c[1]}</th>` : `<th>${c[1]}</th>`).join('')}</tr>`;
+  NL_COLS.forEach(c => { const x = g[g.length - 1]; if(x && x[0] === c[2]) x[1]++; else g.push([c[2], 1]); });
+  return `<tr>${extraL.map(h => `<th rowspan="2">${h}</th>`).join('')}${g.map(([n, s]) => `<th colspan="${s}">${n}</th>`).join('')}${extraR.map(h => `<th rowspan="2">${h}</th>`).join('')}</tr><tr>${NL_COLS.map(c => c[0] === 'company' ? `<th class="fz-co">${c[1]}</th>` : `<th>${c[1]}</th>`).join('')}</tr>`;
 }
 // 확인 표(엑셀에서 읽은 신청자)
 function renderNewXlsResult(box){
@@ -6814,12 +6892,12 @@ function renderNewXlsResult(box){
       <select id="supTrack" style="width:auto;"><option value="">선택</option>${TRACK_ORDER.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
       <button type="button" class="secondary small" onclick="supBulkTrack()">적용</button>
       <label class="muted" style="display:flex;align-items:center;gap:4px;margin:0;font-weight:normal;"><input type="checkbox" id="supAll" style="width:auto;margin:0;"> 이미 지정한 트랙도 바꾸기</label></div>
-    <div class="tbl-freeze fit" id="nlPreScroll"><table class="nl-table"><thead>${nlHead(['등록', '연번', '트랙 구분', '실 구분', '확인'], [], NL_XLS())}</thead><tbody>${R.map((r, i) => `<tr>
+    <div class="tbl-freeze fit" id="nlPreScroll"><table class="nl-table"><thead>${nlHead(['등록', '연번', '트랙 구분', '실 구분', '확인'], [])}</thead><tbody>${R.map((r, i) => `<tr>
       <td><input type="checkbox" data-pi="${i}" data-pk="sel" ${r.sel ? 'checked' : ''} style="width:auto;"></td><td>${i + 1}</td>
       <td><select data-pi="${i}" data-pk="track" style="width:auto;">${['', ...TRACK_ORDER].map(o => `<option value="${o}" ${o === (r.track || '') ? 'selected' : ''}>${o || '-'}</option>`).join('')}</select></td>
       <td>${ncRoomSelect(r.room, r.track, `data-pi="${i}" data-pk="room"`)}</td>
       <td class="pdf-warn" id="pdfWarn_${i}" style="min-width:110px;">${escapeHtml(newPdfWarnText(r))}</td>
-      ${NL_XLS().map(([k, , , w]) => k === 'age' || k === 'cond' ? `<td style="min-width:${w}px;">${escapeHtml(r[k] || '')}</td>` : `<td${k === 'company' ? ' class="fz-co"' : ''}><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w}px;"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${NL_COLS.map(([k, , , w]) => k === 'age' || k === 'cond' ? `<td style="min-width:${w}px;">${escapeHtml(r[k] || '')}</td>` : `<td${k === 'company' ? ' class="fz-co"' : ''}><input type="text" data-pi="${i}" data-pk="${k}" value="${escapeHtml(r[k] || '')}" style="min-width:${w}px;"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="srv-row" style="margin-top:10px;">
       <button type="button" onclick="registerPdfIntake()">✔ 체크한 기업을 접수리스트에 등록</button>
       <button type="button" class="secondary small" onclick="pdfState={recs:[],files:[],blank:[]};renderPdfResult();">지우기</button>
@@ -6998,6 +7076,8 @@ function nrActiveDocs(){ const c = newCall(), on = (c && c.docs) || nrDefaultDoc
 var NR_NAME = [['ppt', /발표/], ['taxL', /지방세/], ['taxN', /국세|납세\s*증명/], ['vat', /부가(가치)?세|과세\s*표준/], ['wht', /원천징수/], ['fin', /재무|손익|매출/], ['employ', /4대|고용|가입자\s*명부/], ['invest', /투자/], ['corpreg', /등기/], ['bizreg', /사업자\s*등록/], ['fact', /사실\s*증명/],
   ['women', /여성/], ['disabled', /장애인/], ['venture', /벤처/], ['tips', /TIPS|팁스/i], ['pkg', /창업패키지|사관학교/], ['incubator', /보육센터|입주\s*확인|졸업\s*확인/], ['ip', /특허|실용신안|디자인\s*등록|상표|저작권|인증서|ISO/i], ['award', /수상|상장|표창/], ['idcard', /신분증|주민등록증|면허증|여권/], ['privacy', /개인\s*정보/], ['pledge', /확약서|수락/], ['checklist', /체크\s*리스트/], ['apply', /신청서|계획서/]];
 function nrByName(file){ const s = String(file || '').replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' '), x = NR_NAME.find(q => q[1].test(s)); return x ? x[0] : ''; }
+const NR_BIZ_COVER = /사업자등록증(명원|명|명서)?(혹은|또는|및|이나|[\/,·])법인등기/;
+const NR_BIZ_BODY = t => t.length < 1600 && /\d{3}-\d{2}-\d{5}/.test(t) && /개업(연월)?일|개업년월일/.test(t) && /사업장|업태|과세자|사업자등록증/.test(t) && !/과세표준|납세증명|원천징수|재무제표|손익계산/.test(t);
 function nrClassify(pages){
   let prev = null, file = null, whole = '';
   const out = pages.map(p => {
@@ -7007,7 +7087,7 @@ function nrClassify(pages){
     const flat = text.replace(/\s/g, ''), lines = text.split('\n').map(s => s.trim()).filter(Boolean);
     const top = lines.slice(0, p.ocr ? 12 : 6).join('\n').slice(0, p.ocr ? 320 : 200);
     const brk = /[【\[]\s*(제\s*\d+\s*호\s*서식|서식\s*\d+|별도\s*서식|별표)/.test(top.slice(0, 40));   // 신청 서식의 표지 줄
-    const o = { file: p.file, no: p.no, sec: p.sec, ocr: !!p.ocr, img: p.img || 0, text, type: null, cont: false, state: 'ok' };
+    const o = { file: p.file, no: p.no, sec: p.sec, ocr: !!p.ocr, pic: !!p.pic, alts: (p.alts || []).map(l => s1Norm(pdfItemsToText(l, 'yx'))), img: p.img || 0, text, type: null, cont: false, state: 'ok' };
     if(/^[【\[]?\s*별표/.test(top)){ prev = null; o.type = 'skip'; return o; }
     let k = NR_ORDER.find(x => { const d = nrDef(x); return d && d.rx && d.rx.test(top); });
     if(flat.length < 15 && !k){   // 글자 없는 그림 쪽: 바로 앞 서류의 내용(글자 인식을 하지 않은 경우)
@@ -7015,6 +7095,9 @@ function nrClassify(pages){
       else o.type = p.img || p.scanned ? null : 'skip';
       return o;
     }
+    // 신청 서식의 "사업자등록증명원 혹은 법인등기부등본" 표지는 사업자등록증 칸으로, 제목을 못 읽은 등록증은 내용(사업자번호 + 개업일 + 사업장·업태)으로 판별
+    if(NR_BIZ_COVER.test(top.replace(/\s/g, ''))) k = brk && /등기사항|등기번호|회사성립/.test(flat) && !NR_BIZ_BODY(flat) ? 'corpreg' : 'bizreg';
+    else if((!k || k === 'corpreg') && (NR_BIZ_BODY(flat) || o.alts.some(t => NR_BIZ_BODY(t.replace(/\s/g, '')))) && !/입주신청서|체크리스트/.test(flat)) k = 'bizreg';
     // "지원사업 선정 확인서"는 이름이 같으므로 내용으로 구분
     if(k === 'hub' && /TIPS|팁스/i.test(text)) k = 'tips'; else if(k === 'hub' && /창업\s*패키지|창업\s*사관학교|창업진흥원/.test(text)) k = 'pkg';
     if(k === 'pledge' && /체크\s*리스트/.test(top)) k = 'checklist';
@@ -7064,41 +7147,58 @@ function nrAnalyze(a, pages){
   if(docs.apply && !form && docs.apply.pages.length < 2){ docs.apply.blank++; docs.apply.pages = []; docs.apply.ok = 0; }
   const txt = k => cls.filter(c => c.type === k).map(c => c.text).join('\n');
   const et = txt('employ'), ids = new Set((et.match(/\d{6}\s*[-–]\s*[1-4][*＊xX●•\s]{3,}/g) || []).map(s => s.replace(/\s/g, ''))), cm = et.match(/(?:가입자|피보험자|근로자|인원)\s*수?\s*[:：]?\s*(\d{1,3})\s*명/);
-  const cert = k => { const l = cls.filter(c => c.type === k && c.state !== 'blank'); return nrBizRead(l.map(c => c.text).join('\n'), k === 'corpreg', l.some(c => c.ocr)); }, biz = cert('bizreg'), corp = cert('corpreg');
+  const cert = k => { const l = cls.filter(c => c.type === k && c.state !== 'blank'); const cp = k === 'corpreg', alts = [0, 1, 2, 3].map(i => l.some(c => c.alts[i]) ? nrBizRead(l.map(c => c.alts[i] || c.text).join('\n'), cp, true, a.ceo) : null);
+    return nrBizMerge([nrBizRead(l.map(c => c.text.replace(/^[【\[][^\n]*\n[^\n]*사본[^\n]*\n?/, '')).join('\n'), k === 'corpreg', l.some(c => c.ocr || c.pic), a.ceo)].concat(alts), a.ceo); }, biz = cert('bizreg'), corp = cert('corpreg');
   return { docs, form, biz, corp, found: (biz && biz.founded) || s1FoundDate(txt('bizreg')) || s1FoundDate(txt('corpreg')) || s1FoundDate(txt('corpreg').replace(/회사성립연월일/g, '회사성립연월일 ')), employ: ids.size || (cm ? Number(cm[1]) : ''),
     unknown: cls.filter(c => !c.type || c.type === 'bonusEtc').map(nrWhere), files: Array.from(new Set(pages.map(p => p.file))), pageCount: pages.length, ocr: cls.filter(c => c.ocr).length, noText: pages.filter(p => p.scanned && !p.ocr).length };
 }
 /* ---- 사업자 정보: 사업자등록증(증명)·등기부등본·신청서 → 심사대상 리스트 ----
    개인 이름으로 등록한 신청자(회원명 = 대표자)는 기업명·구분·사업장 주소까지 바꾸고, 기업명이 있는 신청자는 빈칸만 채움.
    대표자가 다르거나 번호 인식이 불확실하면 자동으로 바꾸지 않고 담당자가 단추로 적용. 담당자가 고친 칸(bizHand)은 그대로 둠 */
-function nrBizRead(text, corp, ocr){
-  const T = String(text || '').replace(/[：﹕]/g, ':').replace(/[ \t]+/g, ' ');
+function nrBizRead(text, corp, ocr, who){
+  const T = String(text || '').replace(/[：﹕]/g, ':').replace(/[‐-―−ー—–]/g, '-').replace(/[ \t]+/g, ' ');
   if(!T.trim()) return null;
-  const LB = ['사업자등록번호', '법인등록번호', '주민등록번호', '등록번호', '상호', '법인명', '성명', '대표자', '대표이사', '생년월일', '개업연월일', '개업일', '사업자등록일', '사업장소재지', '사업장주소', '본점소재지', '본점', '사업의종류', '업태', '종목', '발급사유', '발급번호', '공동사업자', '사업자단위과세', '전자세금계산서', '과세유형', '주업종', '공고방법', '1주의금액', '회사성립연월일', '등기번호'].map(pdfSp).join('|');
+  const LB = ['사업자등록번', '법인등록번', '주민등록번', '주민(법인', '등록번호', '상호', '법인명', '성명', '대표자', '대표이사', '생년월일', '개업연월일', '개업일', '사업자등록일', '사업장소재지', '사업장주소', '본점소재지', '본점', '사업의종류', '업태', '종목', '발급사유', '발급번호', '공동사업자', '사업자단위과세', '전자세금계산서', '과세유형', '주업종', '공고방법', '1주의금액', '회사성립연월일', '등기번호'].map(pdfSp).join('|') + '|업종(?!\\s*목)';
   const PAREN = '(?:\\s*\\(\\s*(?:' + ['법인명', '단체명', '상호', '대표자', '성명', '주소', '법인등록번호', '생년월일'].map(pdfSp).join('|') + ')[^)\\n]*\\))?', stop = new RegExp('[\\s\\[(]*(?:' + LB + ')');
   const val = names => {
     for(const n of names){
-      const m = T.match(new RegExp('(?:^|[\\s\\[])' + pdfSp(n) + PAREN + '\\s*\\]?\\s*:?[ ]*([^\\n]*)(?:\\n([^\\n]*))?(?:\\n([^\\n]*))?'));
+      const m = T.match(new RegExp('(?:^|[\\s\\[(])' + pdfSp(n) + PAREN + '\\s*[\\])]?\\s*[:;]*[ ]*([^\\n]*)(?:\\n([^\\n]*))?(?:\\n([^\\n]*))?(?:\\n([^\\n]*))?'));
       if(!m) continue;
-      const cut = s => { s = String(s || ''); const i = s.search(stop); return (i < 0 ? s : s.slice(0, i)).replace(/^[\s:\-]+|[\s:\[(]+$/g, ''); };
+      const cut = s => { s = String(s || ''); const i = s.search(stop); return (i < 0 ? s : s.slice(0, i)).replace(/^[\s:;.,|\]\-]+|[\s:|\[(]+$/g, ''); };
+      const paren = s => /^\s*\([^)]*\)?\s*$/.test(s || '');   // "(법인명)"처럼 칸 이름의 둘째 줄
       let v = cut(m[1]), rest = m[2];
-      if(!v && !stop.test(m[1])){ v = cut(m[2]); rest = m[3]; }
+      if(!v){ v = paren(m[2]) ? '' : cut(m[2]); rest = m[3]; }
+      if(!v && !/:/.test(m[2] || '')) { v = paren(m[3]) ? '' : cut(m[3]); rest = m[4]; }   // 칸 이름이 두 줄인 표(사업자등록증명)
       if(v && (v.match(/\(/g) || []).length > (v.match(/\)/g) || []).length) v += ' ' + cut(rest);   // 괄호 안에서 줄이 바뀐 주소
       if(v) return v.trim();
     }
     return '';
   };
-  const b = (T.match(/(?:^|\D)(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})(?!\d)/) || []).slice(1), c = (T.match(/(?:^|\D)(\d{6})\s*-\s*(0\d{6})(?!\d)/) || []).slice(1);   // 법인번호 뒷자리는 0으로 시작(주민등록번호와 구분)
+  const b = (T.match(/(?:^|\D)(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})(?!\d)/) || (ocr && T.match(/등\s*록\s*번\s*호\D{0,8}(\d{3})\D{0,3}(\d{2})\D{0,3}(\d{5})(?!\d)/)) || []).slice(1), c = (T.match(/(?:^|\D)(\d{6})\s*-\s*(0\d{6})(?!\d)/) || []).slice(1);   // 법인번호 뒷자리는 0으로 시작(주민등록번호와 구분)
   const d = T.match(new RegExp('(?:' + ['개업연월일', '개업일자', '개업일', '회사성립연월일'].map(pdfSp).join('|') + ')\\s*:?\\s*((?:19|20)\\d{2})\\s*[년.\\-/]\\s*(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})'));
-  let company = val(['상호', '법인명']).slice(0, 50), ceo = '';
+  const okName = s => /[가-힣]{2}|[A-Za-z]{2}/.test(s) && !/[\[\]{}|=_*<>\\]|합니다|주민|등록번|생년월/.test(s);
+  let company = (['상호', '법인명'].map(n => val([n])).find(s => s && (!ocr || okName(s))) || '').slice(0, 50), ceo = '';
   if(!/[가-힣A-Za-z]/.test(company) || /사업자\s*등록|증명서|번호/.test(company)) company = '';
   if(corp){ const m = T.match(/(?:대\s*표\s*이\s*사|대\s*표\s*자|사\s*내\s*이\s*사)\s+([가-힣]{2,5})\s+\d{6}/); ceo = m ? m[1] : ''; }
   else ceo = (val(['성명', '대표자']).replace(/\s*외\s*\d+\s*[명인].*$/, '').replace(/\s/g, '').match(/^[가-힣A-Za-z]{2,30}/) || [''])[0];
+  if(/합니다|증명/.test(ceo) || (ocr && !/^[가-힣]{2,5}$|^[A-Za-z]{4,}$/.test(ceo))) ceo = '';
+  if(/^(주민|법인|생년|등록|번호|대표|성명|사업|상호|개업)/.test(ceo) && !(who && pdfKey(who) === pdfKey(ceo))) ceo = '';
+  // 대표자 칸을 못 읽었거나 뒤에 다른 글이 붙었으면 신청자 이름이 서류에 있는지로 확인
+  const w0 = pdfKey(who); if(w0.length >= 2 && ceo !== who && (!ceo || pdfKey(ceo).startsWith(w0)) && new RegExp('(?:^|[^가-힣])' + pdfSp(w0) + '(?![가-힣])', 'i').test(T)) ceo = who;
   const o = { bizNo: corp || !b.length ? '' : b.join('-'), corpNo: c.length ? c.join('-') : '', company, ceo, founded: d ? `${d[1]}.${ncP2(d[2])}.${ncP2(d[3])}` : '',
-    addr: val(corp ? ['본점소재지', '본점'] : ['사업장소재지', '사업장주소', '본점소재지']).slice(0, 120), field: corp ? '' : [val(['업태']), val(['종목'])].filter(Boolean).join(' / ').slice(0, 60) };
+    addr: val(corp ? ['본점소재지', '본점'] : ['사업장소재지', '사업장주소', '본점소재지']).slice(0, 120), field: corp ? '' : Array.from(new Set([val(['업태']), val(['종목'])])).filter(Boolean).join(' / ').slice(0, 60) };
   o.kind = corp || o.corpNo || /법인\s*사업자/.test(T) || new RegExp(pdfSp('법인명') + '\\s*\\(\\s*' + pdfSp('단체명')).test(T) || /주식회사|㈜|\(주\)/.test(company) ? '법인' : '개인';
   if(ocr) o.ocr = true;
   return o.bizNo || o.corpNo || (corp && o.company) ? o : null;
+}
+// 같은 서류를 여러 방식으로 읽은 결과 합치기: 번호는 검증번호가 맞는 것, 대표자는 신청자와 같은 것, 나머지는 많이 나온 값
+function nrBizMerge(l, who){
+  l = l.filter(Boolean); if(l.length < 2) return l[0] || null;
+  const vote = (k, good) => { const v = l.map(o => o[k]).filter(Boolean), g = good ? v.filter(good) : [], u = g.length ? g : v, n = {}; u.forEach(s => { const q = pdfKey(s); n[q] = (n[q] || 0) + 1; }); return u.slice().sort((a, b) => n[pdfKey(b)] - n[pdfKey(a)])[0] || ''; };
+  const o = { bizNo: vote('bizNo', pdfBizNoOk), corpNo: vote('corpNo', pdfCorpNoOk), company: vote('company'), ceo: vote('ceo', s => pdfKey(s) === pdfKey(who)), founded: vote('founded'), addr: vote('addr', s => /[가-힣]/.test(s) && /\d/.test(s)), field: '', kind: vote('kind') };
+  o.field = l.filter(q => q.field && (!q.ocr || (/업|개발|서비스|제조|도매|소매|교육/.test(q.field) && !/[A-Za-z\[\]=|]|\s[가-힣]\s/.test(q.field)))).map(q => q.field).sort((a, b) => b.length - a.length)[0] || '';   // 업태·종목: 깨진 글자는 넣지 않음
+  if(o.corpNo) o.kind = '법인'; if(l.some(q => q.ocr)) o.ocr = true;
+  return o;
 }
 const NR_BIZ = [['company', '기업명'], ['bizNo', '사업자등록번호'], ['corpNo', '법인등록번호'], ['kind', '구분'], ['founded', '회사설립일(개업일)'], ['field', '업태·종목(업체분류)'], ['addr', '사업장 주소']];
 const nrPersonal = a => !a.company || pdfKey(a.company) === pdfKey(a.ceo);   // 개인 이름으로 등록한 신청자
@@ -7113,8 +7213,11 @@ function nrBizPick(a, v){   // 넣은 서류에서 이 신청자의 사업자 �
   if(!b) return null;
   if(c0) add(b, g0, '등기부등본');
   if(c0 || g0) add(b, f, '신청서');
-  const o = nlInfo(a), num = x => String(x || '').replace(/\D/g, ''), known = !nrPersonal(a) && pdfKey(a.company) === pdfKey(b.company) || (!!num(b.corpNo) && num(o.corpNo) === num(b.corpNo));
-  b.hold = b.bizNo && b.ocr && !pdfBizNoOk(b.bizNo) ? '스캔 글자 인식으로 읽은 사업자등록번호가 맞지 않음' : mine(b) || known ? '' : b.ceo ? `대표자(${b.ceo})가 신청자(${a.ceo})와 다름` : '서류의 대표자를 읽지 못함';
+  // 글자 인식에서 이름 한 글자를 잘못 읽은 경우(3글자 이상, 한 글자만 다름)
+  const near = (p, q) => { p = pdfKey(p); q = pdfKey(q); return p.length >= 3 && p.length === q.length && p.split('').filter((ch, i) => ch !== q[i]).length === 1; };
+  const o = nlInfo(a), num = x => String(x || '').replace(/\D/g, ''), known = !nrPersonal(a) && pdfKey(a.company) === pdfKey(b.company) || (!!num(b.corpNo) && num(o.corpNo) === num(b.corpNo)) || (!!num(b.bizNo) && num((a.list || {}).bizNo) === num(b.bizNo));
+  b.hold = b.bizNo && b.ocr && !pdfBizNoOk(b.bizNo) ? '스캔 글자 인식으로 읽은 사업자등록번호가 맞지 않음' : mine(b) || known ? '' : b.bizNo && pdfBizNoOk(b.bizNo) && (!b.ceo || (b.ocr && near(b.ceo, a.ceo))) ? (b.weak = true, '') : b.ceo ? `대표자(${b.ceo})가 신청자(${a.ceo})와 다름` : '서류의 대표자를 읽지 못함';
+  if(b.hold) delete b.weak;
   const nos = Array.from(new Set(cert.filter(mine).map(x => x.bizNo).filter(Boolean))); if(nos.length > 1) b.many = nos;
   return b;
 }
@@ -7132,7 +7235,7 @@ function nrApplyBiz(a){
   NR_BIZ.forEach(([k, name]) => {
     const x = b[k], cur = k === 'company' ? a.company || '' : k === 'bizNo' ? (a.apply || {}).bizNo || '' : o[k];
     if(!x || hand[k] || cur === x) return;
-    if(cur && !fill[k] && !all && k !== 'bizNo' && !(personal && ['company', 'addr', 'kind'].includes(k))){ if(k === 'company' ? pdfKey(cur) !== pdfKey(x) : ['corpNo', 'kind'].includes(k)) v.bizDiff.push(`${name} ${cur} ↔ 서류 ${x}`); return; }
+    if(cur && !fill[k] && !all && !(k === 'bizNo' && !(a.list || {}).bizNo) && !(personal && ['company', 'addr', 'kind'].includes(k))){ if(k === 'company' ? pdfKey(cur) !== pdfKey(x) : ['bizNo', 'corpNo', 'kind'].includes(k)) v.bizDiff.push(`${name} ${cur} ↔ 서류 ${x}`); return; }
     if(k === 'company' && personal && a.company) a.regName = a.company;   // 엑셀의 회원명(다시 넣을 때 같은 신청자로 찾음)
     v.bizSet[k] = { was: nrBizRaw(a, k), now: x, fill: !!fill[k] }; delete fill[k];
     nrBizPut(a, k, x);
@@ -7143,6 +7246,7 @@ function nrBizNotes(a){
   const v = a.review || {}, b = v.biz, n = [], t = nrBizText(a), D = v.docs || {}, cert = Object.values(v.parts || {}).some(r => r.biz || r.corp);
   if(t.length) n.push(`${b ? b.src : '서류'}의 사업자 정보를 심사대상 리스트에 자동 반영: ${t.join(', ')}${b && b.ocr ? ' — 스캔 글자 인식, 원본과 대조하세요' : ''}`);
   if(b && b.hold && v.bizOk !== nrBizKey(b)) n.push(`사업자 정보를 자동 반영하지 않음 — ${b.hold}. 이 신청자의 서류가 맞으면 "서류 내용으로 적용"을 누르세요`);
+  if(b && b.weak) n.push(`서류의 대표자를 정확히 읽지 못함${b.ceo ? `(${b.ceo})` : ''} — ${a.ceo} 님의 서류가 맞는지 확인하세요`);
   if((v.bizDiff || []).length) n.push(`리스트와 ${b.src}의 내용이 다름: ${v.bizDiff.join(', ')}`);
   if(b && b.many) n.push(`사업자등록번호가 여러 개(${b.many.join(', ')}) — 신청한 사업자인지 확인`);
   if(D.bizreg && D.bizreg.pages.length && !cert) n.push('사업자등록증의 내용을 읽지 못함 — "스캔 쪽 글자 인식"을 켜고 파일을 다시 넣거나 아래 "사업자 정보" 칸에 직접 입력하세요');
@@ -7316,9 +7420,21 @@ function nrNotes(a){   // 신청 내용과 서류가 맞는지 알림
   return n;
 }
 /* ---- 파일 넣기 ---- */
+const NR_IMG = /\.(jpe?g|png|bmp|webp|gif)$/i;
 async function nrReadFile(f, log, head){
   const ocr = !!($id('nrOcr') && $id('nrOcr').checked);
-  const ps = hwpIsFile(f) ? await hwpExtractParts(f) : await pdfExtractPages(f, { images: true, ocrAll: ocr, noOcr: !ocr, onOcr: (i, t) => { log(`${head} 스캔 쪽 글자 인식 ${i}/${t}쪽…(쪽당 10초 안팎)`); } });
+  const cert = t => NR_BIZ_COVER.test(t.replace(/\s/g, '')) || /【[^】]*】\s*\S{0,6}\s*(사업자\s*등록증|법인\s*등기)/.test(t);
+  let ps;
+  if(NR_IMG.test(f.name)){ const pg = { no: 1, items: [], scanned: true, img: 1 }; if(ocr){ log(`${head} 그림 글자 인식 중…(10초 안팎)`); pg.items = await ocrPicture(f); pg.alts = pg.items.alts; pg.ocr = true; } ps = [pg]; }
+  else if(hwpIsFile(f)){
+    const parts = await hwpExtractParts(f); ps = [];
+    const pt = p => p.items.map(i => i.str).join('\n'), total = parts.reduce((n, p) => n + (p.pics || []).length, 0); let done = 0, found = false;
+    const readPics = async p => { p.read = []; for(const g of p.pics.slice(0, 6)){ log(`${head} 한글에 붙인 그림 글자 인식 ${++done}/${total}…(10초 안팎)`); try{ const b = await g(); if(!b) continue; const it = await ocrPicture(b); if([it].concat(it.alts || []).some(l => NR_BIZ_BODY(l.map(i => i.str).join('').replace(/\s/g, '')))) found = true; p.read.push(it); }catch(e){} } };
+    if(ocr){ for(const p of parts) if((p.pics || []).length && cert(pt(p))) await readPics(p);   // 사업자등록증 서식에 붙인 그림 먼저, 없으면 다른 증빙 서식의 그림
+      if(!found) for(const p of parts) if(!p.read && (p.pics || []).length && done < 12 && !/입주신청서|사업계획|주요\s*사업/.test(pt(p).slice(0, 300))) await readPics(p); }
+    parts.forEach(p => { const pics = p.read || []; delete p.pics; delete p.read; ps.push(p); pics.forEach((it, i) => { if(it.map(q => q.str).join('').length >= 15) ps.push({ no: p.no, sec: `${p.sec} 그림${pics.length > 1 ? i + 1 : ''}`, items: it, alts: it.alts, ocr: true, scanned: true, img: 1 }); }); });
+  }
+  else ps = await pdfExtractPages(f, { images: true, ocrAll: ocr, noOcr: !ocr, smart: true, picOcr: l => cert(pdfItemsToText(l, 'yx')), onOcr: (i, t) => { log(`${head} 스캔 쪽 글자 인식 ${i}/${t}쪽…(쪽당 10초 안팎)`); } });
   ps.forEach(p => { p.file = f.name; });
   return ps;
 }
@@ -7346,9 +7462,9 @@ function nrMatchText(pages, byName){
 }
 function nrFolder(f){ const p = String(f._path || f.webkitRelativePath || '').split('/').filter(Boolean); p.pop(); return p; }
 async function nrHandleFiles(fileList, id){
-  const all = Array.from(fileList || []).filter(f => !/^(\.|~\$|Thumbs\.db|desktop\.ini)/i.test(f.name)), files = all.filter(f => /\.(pdf|hwpx?)$/i.test(f.name)), skip = all.length - files.length;
+  const all = Array.from(fileList || []).filter(f => !/^(\.|~\$|Thumbs\.db|desktop\.ini)/i.test(f.name)), files = all.filter(f => /\.(pdf|hwpx?)$/i.test(f.name) || NR_IMG.test(f.name)), skip = all.length - files.length;
   const log = t => ['nrLog', 'nrLog1'].forEach(x => { const el = $id(x); if(el) el.textContent = t; });
-  if(!files.length){ log('PDF 또는 한글(.hwp·.hwpx) 파일을 넣으세요.'); return; }
+  if(!files.length){ log('PDF·한글(.hwp·.hwpx)·그림(JPG·PNG) 파일을 넣으세요.'); return; }
   const bad = [], was = {}, name0 = {}, L = [];
   DB.applicants.forEach(a => { was[a.id] = `${a.track}|${a.room || ''}`; name0[a.id] = a.company; });
   let n = 0;
@@ -7376,7 +7492,7 @@ async function nrHandleFiles(fileList, id){
   nrLast.lost = lost; if($id('nrTarget')) $id('nrTarget').value = '';
   nrAfter();
   const got = Object.keys(by).map(k => DB.applicants.find(x => x.id === k)), chg = got.filter(a => was[a.id] !== `${a.track}|${a.room || ''}`);
-  log(`${got.length ? `✅ ${got.length}개 기업 서류 확인 — ` : "넣은 파일의 기업을 찾지 못했습니다"}${got.slice(0, 8).map(a => `${a.company} ${by[a.id].length}개 파일`).join(', ')}${got.length > 8 ? ' …' : ''}${guess ? ` · 기업명이 없는 ${guess}개 파일은 함께 넣은 기업의 서류로 묶음(확인 필요)` : ''}${chg.length ? ` · 심사대상 리스트에 적용: ${chg.map(a => `${a.company} ${a.track} ${a.room || ''}`.trim()).join(', ')}` : ''}${got.some(a => name0[a.id] !== a.company) ? ` · 기업명 변경: ${got.filter(a => name0[a.id] !== a.company).map(a => `${name0[a.id]} → ${a.company}`).join(', ')}` : ''}${lost.length ? ` · ⚠ 기업을 찾지 못한 파일 ${lost.length}개(아래에서 지정)` : ''}${skip ? ` · PDF·한글이 아닌 파일 ${skip}개 제외` : ''}${bad.length ? ` · ⚠ 읽지 못함: ${bad.join(' / ')}` : ''}`);
+  log(`${got.length ? `✅ ${got.length}개 기업 서류 확인 — ` : "넣은 파일의 기업을 찾지 못했습니다"}${got.slice(0, 8).map(a => `${a.company} ${by[a.id].length}개 파일`).join(', ')}${got.length > 8 ? ' …' : ''}${guess ? ` · 기업명이 없는 ${guess}개 파일은 함께 넣은 기업의 서류로 묶음(확인 필요)` : ''}${chg.length ? ` · 심사대상 리스트에 적용: ${chg.map(a => `${a.company} ${a.track} ${a.room || ''}`.trim()).join(', ')}` : ''}${got.some(a => name0[a.id] !== a.company) ? ` · 기업명 변경: ${got.filter(a => name0[a.id] !== a.company).map(a => `${name0[a.id]} → ${a.company}`).join(', ')}` : ''}${lost.length ? ` · ⚠ 기업을 찾지 못한 파일 ${lost.length}개(아래에서 지정)` : ''}${skip ? ` · PDF·한글·그림이 아닌 파일 ${skip}개 제외` : ''}${bad.length ? ` · ⚠ 읽지 못함: ${bad.join(' / ')}` : ''}`);
 }
 // 한 기업의 파일들을 파일별로 분석해 넣음(한 번에 넣은 같은 이름의 다른 파일은 번호를 붙임)
 function nrPutFiles(a, items){
@@ -7470,8 +7586,8 @@ function renderNewReviewForm(a, area){
       <label>신청 구분 <select id="nrKind" style="width:auto;">${[['예비', '예비창업자'], ['개인', '개인사업자'], ['법인', '법인사업자']].map(([k, t]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <span class="muted">회사설립일 ${escapeHtml(o.founded || '없음')}${o.age ? ` · 업력 ${o.age}` : ''}</span></div>
     ${nrBizPanel(a)}
-    <div class="dropzone" id="nrDrop1" style="margin-top:6px;padding:12px;"><p style="margin:0;">📂 이 기업의 신청서류(PDF·한글, 여러 파일·폴더 가능)를 여기로 끌어다 놓으세요 <span class="muted">(나중에 넣은 파일은 더해지고, 같은 이름은 새것으로 바뀜)</span></p>
-      <p class="muted" style="margin:4px 0 0;"><button type="button" class="secondary small" onclick="document.getElementById('nrFile1').click()">파일 선택</button></p><input type="file" id="nrFile1" accept=".pdf,.hwp,.hwpx" multiple style="display:none;"><div id="nrLog1" class="muted"></div></div>
+    <div class="dropzone" id="nrDrop1" style="margin-top:6px;padding:12px;"><p style="margin:0;">📂 이 기업의 신청서류(PDF·한글·사진, 여러 파일·폴더 가능)를 여기로 끌어다 놓으세요 <span class="muted">(나중에 넣은 파일은 더해지고, 같은 이름은 새것으로 바뀜)</span></p>
+      <p class="muted" style="margin:4px 0 0;"><button type="button" class="secondary small" onclick="document.getElementById('nrFile1').click()">파일 선택</button></p><input type="file" id="nrFile1" accept=".pdf,.hwp,.hwpx,.jpg,.jpeg,.png,.bmp" multiple style="display:none;"><div id="nrLog1" class="muted"></div></div>
     ${v.files && v.files.length ? `<p class="muted" style="margin:6px 0 0;">파일 ${v.files.length}개: ${v.files.map(f => `<span style="white-space:nowrap;">${escapeHtml(f)} <a href="#" data-nrdel="${escapeHtml(f)}" title="이 파일 빼기" style="color:#c0392b;text-decoration:none;">✕</a></span>`).join(', ')} · ${v.pageCount}쪽${v.ocr ? ` · 글자 인식 ${v.ocr}쪽` : ''}${v.noText ? ` · <span class="pdf-warn">글자 없는 스캔 ${v.noText}쪽은 읽지 않음("스캔 쪽 글자 인식"을 켜고 다시 넣으세요)</span>` : ''}${v.unknown && v.unknown.length ? ` · <span class="pdf-warn">종류를 모르는 쪽: ${escapeHtml(v.unknown.slice(0, 6).join(', '))}${v.unknown.length > 6 ? ' 외 ' + (v.unknown.length - 6) : ''}</span>` : ''} <button type="button" class="secondary small" onclick="nrClear('${a.id}')">분석 지우기</button></p>` : ''}
     ${notes.length ? `<ul id="nrNotes" class="pdf-warn" style="margin:6px 0;">${notes.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : ''}
     <div style="overflow-x:auto;"><table class="score-table s1-docs" style="margin-top:6px;"><thead><tr><th style="width:9%;">구분</th><th>제출서류</th><th style="width:10%;">제출 여부</th><th style="width:44%;">근거(파일·쪽)</th></tr></thead><tbody>${docs.filter(d => nrNeeds(d, kind)).concat(docs.filter(d => !nrNeeds(d, kind))).map(row).join('')}</tbody></table></div>
